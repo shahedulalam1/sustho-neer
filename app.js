@@ -93,6 +93,10 @@ async function render() {
     if (page === "addmed") return await viewMedForm(id, "");
     if (page === "records") { const [rid, type] = id.split("."); return await viewRecords(rid, type); }
     if (page === "addrec") { const [rid, type] = id.split("."); return await viewRecForm(rid, type); }
+    if (page === "visits") return await viewVisits(id);
+    if (page === "addvisit") return await viewVisitForm(id);
+    if (page === "visit") { const [mid, vid] = id.split("."); return await viewVisit(mid, vid); }
+    if (page === "doctors") return await viewDoctors();
     if (page === "editmed") { const [mid, medId] = id.split("."); return await viewMedForm(mid, medId); }
     go("#");
   } catch (e) {
@@ -158,7 +162,8 @@ async function viewMembers() {
     ${demoBanner()}
     ${all.length > 6 ? `<input class="search" id="q" type="search" placeholder="নাম দিয়ে খুঁজুন">` : ""}
     <div id="list">${list.map(memberCard).join("") || `<div class="soon">কেউ নেই</div>`}</div>
-    ${showArchived ? "" : `<button class="btn peach block add-btn" data-go="#add">➕ নতুন সদস্য যোগ করুন</button>`}
+    ${showArchived ? "" : `<button class="btn peach block add-btn" data-go="#add">➕ নতুন সদস্য যোগ করুন</button>
+    <button class="btn ghost block" data-go="#doctors" style="margin-bottom:12px">🩺 ডাক্তার খুঁজুন ও আমাদের ডাক্তার</button>`}
     ${archivedCount || showArchived
       ? `<div class="center"><button class="link-btn" data-act="toggle-archived">${showArchived ? "← সদস্য তালিকায় ফিরুন" : `আর্কাইভ করা সদস্য দেখুন (${bn(archivedCount)})`}</button></div>` : ""}`;
   const q = document.getElementById("q");
@@ -205,7 +210,7 @@ function profileTop(m, active) {
       ${tab("meds", "ওষুধ", `#meds-${esc(m.id)}`)}
       ${tab("records", "রেকর্ড", `#records-${esc(m.id)}.${child ? "weight" : "bp"}`)}
       ${child ? tab("x", "টিকা ও বৃদ্ধি", "") : ""}
-      ${tab("y", "চিকিৎসা", "")}
+      ${tab("visits", "চিকিৎসা", `#visits-${esc(m.id)}`)}
     </div>`;
 }
 
@@ -273,10 +278,7 @@ async function viewProfile(id) {
       <div class="row"><span class="k">আগের অসুখ/অপারেশন</span><span class="v">${esc(m.pastIllness) || "—"}</span></div>
     </div>
 
-    <div class="card soon">
-      ${child ? "টিকার তালিকা, উচ্চতার গ্রাফ ও খাবারের পরামর্শ পরের ধাপে আসছে। ওজনের গ্রাফ “রেকর্ড” ট্যাবে আছে।"
-              : "চিকিৎসার ইতিহাস পরের ধাপে আসছে। রক্তচাপ-সুগারের গ্রাফ দেখতে উপরের “রেকর্ড” ট্যাবে যান।"}
-    </div>
+    ${child ? `<div class="card soon">টিকার তালিকা, উচ্চতার গ্রাফ ও খাবারের পরামর্শ পরের ধাপে আসছে। ওজনের গ্রাফ “রেকর্ড” ট্যাবে আছে।</div>` : ""}
 
     <div class="actions">
       <button class="btn ghost block" data-go="#edit-${esc(m.id)}">✎ তথ্য বদলান</button>
@@ -546,6 +548,192 @@ async function viewRecForm(id, typeIn) {
   };
 }
 
+// ---------- চিকিৎসা: ডাক্তার দেখানোর ইতিহাস ----------
+// প্রেসক্রিপশনের ছবি ছোট করে (প্রায় ১০০–২০০ KB) সরাসরি Firestore-এ রাখা হয়
+const MAX_IMG_BYTES = 200 * 1024;
+const MAX_IMGS = 3;
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let max = 1400, q = 0.72, out = "";
+      for (let i = 0; i < 12; i++) {
+        const s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * s);
+        c.height = Math.round(img.height * s);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        out = c.toDataURL("image/jpeg", q);
+        if (out.length * 0.75 <= MAX_IMG_BYTES) break;
+        if (q > 0.45) q -= 0.1; else max = Math.round(max * 0.8);
+      }
+      resolve(out);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("ছবি খোলা যায়নি")); };
+    img.src = url;
+  });
+}
+const kb = (dataUrl) => bn(Math.round((dataUrl.length * 0.75) / 1024));
+const mapsLink = (q) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
+const byDateDesc = (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || (b.createdAt || 0) - (a.createdAt || 0);
+
+async function viewVisits(id) {
+  const m = await store.getMember(id);
+  if (!m) return go("#members");
+  const list = (await store.listVisits(id)).sort(byDateDesc);
+  const today = todayISO();
+  const upcoming = list.filter((v) => v.followUp && v.followUp >= today).sort((a, b) => a.followUp.localeCompare(b.followUp))[0];
+  $app.innerHTML = `
+    ${profileTop(m, "visits")}
+    ${demoBanner()}
+    ${upcoming ? `<div class="card" style="background:var(--peach-soft)"><div class="sub">পরের দেখানোর তারিখ</div>
+      <div class="rec-val">${dateBn(upcoming.followUp)} · ${esc(upcoming.doctor || "ডাক্তার")}</div></div>` : ""}
+    <button class="btn peach block add-btn" data-go="#addvisit-${esc(id)}">➕ ডাক্তার দেখানো যোগ করুন</button>
+    ${list.length ? list.map((v) => `
+      <button class="member visit" data-go="#visit-${esc(id)}.${esc(v.id)}">
+        <div class="info">
+          <div class="name">${esc(v.doctor || "ডাক্তারের নাম নেই")}</div>
+          <div class="sub">${dateBn(v.date)}${v.place ? " · " + esc(v.place) : ""}</div>
+          ${v.reason ? `<div class="sub">${esc(v.reason)}</div>` : ""}
+        </div>
+        ${(v.images || []).length ? `<span class="chip soft">📎 ${bn(v.images.length)}</span>` : ""}
+      </button>`).join("") : `<div class="card soon">এখনো কোনো ডাক্তার দেখানোর তথ্য নেই। প্রেসক্রিপশনের ছবি তুলে রাখলে পরে খুঁজে পাওয়া সহজ হয়।</div>`}
+    <button class="link-btn" data-go="#doctors">🩺 ডাক্তার খুঁজুন ও আমাদের ডাক্তার →</button>`;
+}
+
+async function viewVisit(memberId, vid) {
+  const m = await store.getMember(memberId);
+  const v = m && (await store.getVisit(memberId, vid));
+  if (!v) return go("#visits-" + memberId);
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-go="#visits-${esc(memberId)}" aria-label="ফিরে যান">←</button>
+      <h2>${esc(v.doctor || "ডাক্তার দেখানো")}</h2>
+    </div>
+    <div class="card">
+      <div class="row"><span class="k">কার জন্য</span><span class="v">${esc(m.name)}</span></div>
+      <div class="row"><span class="k">তারিখ</span><span class="v">${dateBn(v.date)}</span></div>
+      <div class="row"><span class="k">কোথায়</span><span class="v">${esc(v.place) || "—"}</span></div>
+      <div class="row"><span class="k">কী কারণে</span><span class="v">${esc(v.reason) || "—"}</span></div>
+      <div class="row"><span class="k">পরের তারিখ</span><span class="v">${v.followUp ? dateBn(v.followUp) : "—"}</span></div>
+      ${v.note ? `<div class="row"><span class="k">নোট</span><span class="v">${esc(v.note)}</span></div>` : ""}
+    </div>
+    ${(v.images || []).map((src, i) => `<div class="card"><div class="sub">প্রেসক্রিপশন/রিপোর্ট ${bn(i + 1)}</div><img class="rx" alt="প্রেসক্রিপশনের ছবি ${bn(i + 1)}" src="${esc(src)}"></div>`).join("")}
+    ${v.doctor ? `<a class="btn ghost block" href="${mapsLink(v.doctor + " " + (v.place || ""))}" target="_blank" rel="noopener" style="margin-bottom:12px">📍 Google Maps-এ দেখুন</a>` : ""}
+    <button class="btn danger block" data-act="del-visit" data-mem="${esc(memberId)}" data-id="${esc(v.id)}">এই তথ্য মুছুন</button>`;
+}
+
+async function viewVisitForm(memberId) {
+  const m = await store.getMember(memberId);
+  if (!m) return go("#members");
+  let images = [];
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
+      <h2>ডাক্তার দেখানো</h2>
+    </div>
+    <p class="note-text" style="margin-top:0">${esc(m.name)}-এর জন্য</p>
+    <form id="vf">
+      <div class="field"><label for="vd">ডাক্তারের নাম *</label><input type="text" id="vd" name="doctor" required></div>
+      <div class="field"><label for="vp">কোথায় <span class="hint">(হাসপাতাল/চেম্বার, এলাকা)</span></label><input type="text" id="vp" name="place"></div>
+      <div class="two">
+        <div class="field"><label for="vdt">তারিখ</label><input type="date" id="vdt" name="date" value="${todayISO()}" max="${todayISO()}"></div>
+        <div class="field"><label for="vfu">পরের তারিখ <span class="hint">(ঐচ্ছিক)</span></label><input type="date" id="vfu" name="followUp"></div>
+      </div>
+      <div class="field"><label for="vr">কী কারণে দেখালেন</label><input type="text" id="vr" name="reason"></div>
+      <div class="field"><label for="vn">ডাক্তারের পরামর্শ/নোট</label><textarea id="vn" name="note"></textarea></div>
+      <div class="field"><label>প্রেসক্রিপশন বা রিপোর্টের ছবি <span class="hint">(সর্বোচ্চ ${bn(MAX_IMGS)}টি, ছোট করে সেভ হবে)</span></label>
+        <label class="btn ghost block" style="margin:0">📷 ছবি তুলুন বা বেছে নিন<input type="file" id="vimg" accept="image/*" multiple hidden></label>
+        <div id="vprev" class="prevs"></div></div>
+      <div class="err" id="verr"></div>
+      <button class="btn block" type="submit" id="vsave">সেভ করুন</button>
+    </form>`;
+  const form = document.getElementById("vf");
+  const prev = () => {
+    document.getElementById("vprev").innerHTML = images.map((src, i) =>
+      `<div class="prev"><img alt="" src="${esc(src)}"><span>${kb(src)} KB</span><button type="button" class="icon-btn" data-act="rm-img" data-i="${i}" aria-label="সরান">✕</button></div>`).join("");
+  };
+  visitImgHook = { remove: (i) => { images.splice(i, 1); prev(); } };
+  document.getElementById("vimg").onchange = async (e) => {
+    const err = document.getElementById("verr");
+    err.textContent = "";
+    for (const f of [...e.target.files]) {
+      if (images.length >= MAX_IMGS) { err.textContent = `সর্বোচ্চ ${bn(MAX_IMGS)}টি ছবি রাখা যায়।`; break; }
+      try { images.push(await shrinkImage(f)); } catch (er) { err.textContent = "একটি ছবি নেওয়া যায়নি।"; }
+    }
+    e.target.value = "";
+    prev();
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const err = document.getElementById("verr");
+    const doctor = String(f.get("doctor") || "").trim();
+    if (!doctor) { err.textContent = "ডাক্তারের নাম দিতে হবে।"; return; }
+    const v = {
+      doctor, place: String(f.get("place") || "").trim(), date: f.get("date") || todayISO(),
+      followUp: f.get("followUp") || "", reason: String(f.get("reason") || "").trim(),
+      note: String(f.get("note") || "").trim(), images,
+    };
+    try {
+      await store.addVisit(memberId, v);
+      toast("সেভ হয়েছে ✔");
+      go("#visits-" + memberId);
+    } catch (er) {
+      console.error(er);
+      err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন। ছবি বেশি থাকলে কম ছবি দিয়ে দেখুন।";
+    }
+  };
+}
+let visitImgHook = null;
+
+// ---------- ডাক্তার খোঁজা ও আমাদের ডাক্তার ----------
+const SPECIALTIES = ["মেডিসিন", "ডায়াবেটিস ও হরমোন", "হৃদরোগ", "শিশু", "গাইনি", "চোখ", "নাক-কান-গলা", "হাড় ও জোড়া", "চর্ম", "দাঁত", "স্নায়ু (নিউরো)", "কিডনি"];
+async function viewDoctors() {
+  const members = (await store.listMembers()).filter((m) => !m.archived);
+  const docs = new Map();
+  for (const m of members) {
+    let vs = [];
+    try { vs = await store.listVisits(m.id); } catch (e) {}
+    for (const v of vs) {
+      if (!v.doctor) continue;
+      const key = (v.doctor.trim() + "|" + (v.place || "").trim()).toLowerCase();
+      const d = docs.get(key) || { doctor: v.doctor.trim(), place: (v.place || "").trim(), n: 0, last: "", who: new Set() };
+      d.n++; d.who.add(m.name); if ((v.date || "") > d.last) d.last = v.date || "";
+      docs.set(key, d);
+    }
+  }
+  const mine = [...docs.values()].sort((a, b) => b.n - a.n || b.last.localeCompare(a.last));
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
+      <h2>ডাক্তার</h2>
+    </div>
+    <h3 class="sec">আমাদের ডাক্তার</h3>
+    ${mine.length ? mine.map((d) => `<div class="card">
+        <div class="med-name">${esc(d.doctor)}</div>
+        ${d.place ? `<div class="sub">${esc(d.place)}</div>` : ""}
+        <div class="sub">${bn(d.n)} বার দেখিয়েছেন · শেষ ${dateBn(d.last)} · ${[...d.who].map(esc).join(", ")}</div>
+        <a class="link-btn" href="${mapsLink(d.doctor + " " + d.place)}" target="_blank" rel="noopener">📍 Google Maps-এ দেখুন</a>
+      </div>`).join("") : `<div class="card soon">কোনো সদস্যের “চিকিৎসা” ট্যাবে ডাক্তার দেখানো যোগ করলে তাঁরা এখানে জমা হবে।</div>`}
+    <h3 class="sec">নতুন ডাক্তার খুঁজুন</h3>
+    <div class="card">
+      <div class="field"><label for="dsp">কোন বিভাগের ডাক্তার</label>
+        <select id="dsp"><option value="">যেকোনো</option>${SPECIALTIES.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div>
+      <div class="field"><label for="dar">এলাকা বা শহর</label><input type="text" id="dar" placeholder="যেমন মিরপুর, ঢাকা"></div>
+      <a class="btn block" id="dgo" href="${mapsLink("ডাক্তার")}" target="_blank" rel="noopener">📍 Google Maps-এ খুঁজুন</a>
+      <p class="note-text">Google Maps আলাদা ট্যাবে খুলবে। রেটিং ও রিভিউ দেখে এবং ফোন করে সময় জেনে নিন। এখানকার কোনো ডাক্তারকে আমরা সুপারিশ করছি না।</p>
+    </div>`;
+  const upd = () => {
+    const q = `${document.getElementById("dsp").value || ""} ডাক্তার ${document.getElementById("dar").value || ""}`.replace(/\s+/g, " ").trim();
+    document.getElementById("dgo").href = mapsLink(q);
+  };
+  document.getElementById("dsp").onchange = upd;
+  document.getElementById("dar").oninput = upd;
+}
+
 function downloadIcs(name, text) {
   const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -705,6 +893,13 @@ document.addEventListener("click", async (e) => {
       await store.deleteReading(t.dataset.mem, t.dataset.id);
       await syncLatest(t.dataset.mem, t.dataset.type);
       toast("মুছে ফেলা হয়েছে"); render();
+    }
+    return;
+  }
+  if (act === "rm-img") { if (visitImgHook) visitImgHook.remove(Number(t.dataset.i)); return; }
+  if (act === "del-visit") {
+    if (confirm("এই তথ্য ও ছবি মুছে ফেলবেন? আর ফেরানো যাবে না।")) {
+      await store.deleteVisit(t.dataset.mem, t.dataset.id); toast("মুছে ফেলা হয়েছে"); go("#visits-" + t.dataset.mem);
     }
     return;
   }

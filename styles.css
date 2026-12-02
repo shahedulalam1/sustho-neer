@@ -220,3 +220,11 @@ details.old summary { cursor: pointer; padding: 10px 2px; font-weight: 600; colo
 .rec-main { flex: 1; min-width: 0; }
 .rec-val { font-weight: 700; font-size: 1.1rem; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .chip.alert { background: var(--red-soft); color: var(--red); }
+
+/* ---------- চিকিৎসা ---------- */
+.member.visit { align-items: flex-start; }
+.rx { width: 100%; height: auto; border-radius: 12px; margin-top: 8px; display: block; }
+.prevs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.prev { position: relative; width: 96px; text-align: center; font-size: 0.8rem; color: var(--muted); }
+.prev img { width: 96px; height: 96px; object-fit: cover; border-radius: 12px; display: block; }
+.prev .icon-btn { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; font-size: 0.9rem; border-radius: 10px; }

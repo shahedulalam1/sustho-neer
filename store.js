@@ -82,14 +82,32 @@ const demoReadingsLoad = () => {
 const demoReadingsSave = (o) => { try { localStorage.setItem(RKEY, JSON.stringify(o)); } catch (e) {} };
 let memReadings = null;
 
+const VKEY = "sn_visits_v1";
+const demoVisitsLoad = () => {
+  try {
+    const raw = localStorage.getItem(VKEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  const d = new Date(); d.setDate(d.getDate() - 20);
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const seed = { d1: [{ id: "dv1", date: iso, doctor: "ডা. (নমুনা)", place: "নমুনা হাসপাতাল, ঢাকা", reason: "রক্তচাপ ও সুগারের নিয়মিত দেখানো",
+    note: "নমুনা তথ্য। ওষুধ চালিয়ে যেতে বলেছেন।", followUp: "", images: [], createdAt: 1 }] };
+  demoVisitsSave(seed);
+  return seed;
+};
+const demoVisitsSave = (o) => { try { localStorage.setItem(VKEY, JSON.stringify(o)); } catch (e) {} };
+let memVisits = null;
+
 export function clearDemo() {
-  try { localStorage.removeItem(KEY); localStorage.removeItem(MKEY); localStorage.removeItem(RKEY); } catch (e) {}
+  try { localStorage.removeItem(KEY); localStorage.removeItem(MKEY); localStorage.removeItem(RKEY); localStorage.removeItem(VKEY); } catch (e) {}
   mem = [];
   memMeds = {};
   memReadings = {};
+  memVisits = {};
   demoSave([]);
   demoMedsSave({});
   demoReadingsSave({});
+  demoVisitsSave({});
 }
 let mem = null; // ডেমো ডেটার কপি
 
@@ -99,6 +117,7 @@ export async function init(onAuth) {
     mem = demoLoad();
     memMeds = demoMedsLoad();
     memReadings = demoReadingsLoad();
+    memVisits = demoVisitsLoad();
     onAuth({ demo: true });
     return;
   }
@@ -238,4 +257,37 @@ export async function deleteReading(memberId, readingId) {
     return;
   }
   await fb.F.deleteDoc(fb.F.doc(fb.db, "members", memberId, "readings", readingId));
+}
+
+// ---------- চিকিৎসার ইতিহাস (ডাক্তার দেখানো, প্রেসক্রিপশনের ছবি) ----------
+export async function listVisits(memberId) {
+  if (!fb) return [...(memVisits[memberId] || [])];
+  const snap = await fb.F.getDocs(fb.F.collection(fb.db, "members", memberId, "visits"));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+export async function getVisit(memberId, visitId) {
+  if (!fb) return (memVisits[memberId] || []).find((x) => x.id === visitId) || null;
+  const d = await fb.F.getDoc(fb.F.doc(fb.db, "members", memberId, "visits", visitId));
+  return d.exists() ? { id: d.id, ...d.data() } : null;
+}
+export async function addVisit(memberId, v) {
+  const data = { ...v, createdAt: Date.now() };
+  delete data.id;
+  if (!fb) {
+    const list = memVisits[memberId] || (memVisits[memberId] = []);
+    const id = "v" + Date.now();
+    list.push({ ...data, id });
+    demoVisitsSave(memVisits);
+    return id;
+  }
+  const ref = await fb.F.addDoc(fb.F.collection(fb.db, "members", memberId, "visits"), data);
+  return ref.id;
+}
+export async function deleteVisit(memberId, visitId) {
+  if (!fb) {
+    memVisits[memberId] = (memVisits[memberId] || []).filter((x) => x.id !== visitId);
+    demoVisitsSave(memVisits);
+    return;
+  }
+  await fb.F.deleteDoc(fb.F.doc(fb.db, "members", memberId, "visits", visitId));
 }
