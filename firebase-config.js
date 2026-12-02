@@ -1,10 +1,8 @@
-// Firebase সেটআপ: Firebase Console > Project settings > Your apps > Web app থেকে
-// মানগুলো এখানে বসান। না বসালে অ্যাপ "ডেমো মোডে" চলবে (তথ্য শুধু এই ফোনে থাকবে)।
+// Firebase সেটিং (ওয়েব অ্যাপে এগুলো প্রকাশ্য থাকে, গোপন নয়)।
+// কে ঢুকতে পারবে, তা ঠিক করে Firebase-এর নিরাপত্তা নিয়ম (Firestore > Rules)।
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT",
-  appId: "YOUR_APP_ID",
+  apiKey: "AIzaSyBU2XNWMY52XcM6gJzWI6Fi4qgpsw5-Sw0",
+  authDomain: "sustho-neer.firebaseapp.com",
+  projectId: "sustho-neer",
+  appId: "1:370928967469:web:012900fbfcb87c1dcf3da4",
 };
-// কে ঢুকতে পারবে, তা ঠিক করে Firebase-এর নিরাপত্তা নিয়ম (firestore.rules)। ইমেইল এখানে লিখবেন না,
-// কারণ এই ফাইল ওয়েবে সবার দেখার মতো থাকে।
