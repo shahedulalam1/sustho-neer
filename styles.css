@@ -179,3 +179,18 @@ legend { padding: 0 8px; font-weight: 700; color: var(--brand-dark); }
 #toast.show { transform: translate(-50%, 0); }
 .center { text-align: center; }
 .loading { text-align: center; color: var(--muted); padding: 60px 0; }
+
+/* ---------- ওষুধ ---------- */
+h3.sec { font-size: 1.1rem; margin-bottom: 6px; }
+.med-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.med-name { font-weight: 700; font-size: 1.15rem; overflow-wrap: anywhere; min-width: 0; }
+.slots { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.med-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.med-actions .btn { min-height: 44px; padding: 10px 14px; font-size: 0.95rem; }
+.med.stopped { opacity: 0.8; }
+.slotrow { display: grid; grid-template-columns: 1fr 9.5rem; gap: 10px; align-items: center; margin-bottom: 10px; }
+.slotrow label { display: flex; align-items: center; gap: 10px; margin: 0; font-weight: 600; }
+.slotrow input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--brand); }
+.note-text { color: var(--muted); font-size: 0.9rem; margin: 10px 2px; }
+details.old { margin: 14px 0; }
+details.old summary { cursor: pointer; padding: 10px 2px; font-weight: 600; color: var(--brand-dark); }

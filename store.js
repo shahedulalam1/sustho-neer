@@ -38,10 +38,34 @@ const demoLoad = () => {
 };
 const demoSave = (list) => { try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) {} };
 
+const MKEY = "sn_meds_v1";
+const demoMedsLoad = () => {
+  try {
+    const raw = localStorage.getItem(MKEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  const t = new Date();
+  const start = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  const seed = {
+    d1: [
+      { id: "dm1", name: "অ্যামলোডিপিন (নমুনা)", dose: "৫ মিগ্রা, ১টি", meal: "any", startDate: start, days: null, note: "নমুনা তথ্য", active: true,
+        slots: [{ key: "morning", time: "08:00" }], createdAt: Date.now() },
+      { id: "dm2", name: "মেটফরমিন (নমুনা)", dose: "৫০০ মিগ্রা, ১টি", meal: "after", startDate: start, days: null, note: "নমুনা তথ্য", active: true,
+        slots: [{ key: "morning", time: "08:00" }, { key: "night", time: "21:00" }], createdAt: Date.now() },
+    ],
+  };
+  demoMedsSave(seed);
+  return seed;
+};
+const demoMedsSave = (o) => { try { localStorage.setItem(MKEY, JSON.stringify(o)); } catch (e) {} };
+let memMeds = null;
+
 export function clearDemo() {
-  try { localStorage.removeItem(KEY); } catch (e) {}
+  try { localStorage.removeItem(KEY); localStorage.removeItem(MKEY); } catch (e) {}
   mem = [];
+  memMeds = {};
   demoSave([]);
+  demoMedsSave({});
 }
 let mem = null; // ডেমো ডেটার কপি
 
@@ -49,6 +73,7 @@ let mem = null; // ডেমো ডেটার কপি
 export async function init(onAuth) {
   if (!isConfigured) {
     mem = demoLoad();
+    memMeds = demoMedsLoad();
     onAuth({ demo: true });
     return;
   }
@@ -117,4 +142,47 @@ export async function setArchived(id, archived) {
     return;
   }
   await fb.F.setDoc(fb.F.doc(fb.db, "members", id), { archived }, { merge: true });
+}
+
+// ---------- ওষুধ ----------
+export async function listMedicines(memberId) {
+  if (!fb) return [...(memMeds[memberId] || [])];
+  const snap = await fb.F.getDocs(fb.F.collection(fb.db, "members", memberId, "medicines"));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+export async function getMedicine(memberId, medId) {
+  if (!fb) return (memMeds[memberId] || []).find((x) => x.id === medId) || null;
+  const d = await fb.F.getDoc(fb.F.doc(fb.db, "members", memberId, "medicines", medId));
+  return d.exists() ? { id: d.id, ...d.data() } : null;
+}
+export async function saveMedicine(memberId, med) {
+  const data = { ...med };
+  delete data.id;
+  if (!fb) {
+    const list = memMeds[memberId] || (memMeds[memberId] = []);
+    if (med.id) {
+      memMeds[memberId] = list.map((x) => (x.id === med.id ? { ...x, ...data } : x));
+      demoMedsSave(memMeds);
+      return med.id;
+    }
+    const id = "dm" + Date.now();
+    list.push({ ...data, id, active: true, createdAt: Date.now() });
+    demoMedsSave(memMeds);
+    return id;
+  }
+  const col = fb.F.collection(fb.db, "members", memberId, "medicines");
+  if (med.id) {
+    await fb.F.setDoc(fb.F.doc(col, med.id), data, { merge: true });
+    return med.id;
+  }
+  const ref = await fb.F.addDoc(col, { ...data, active: true, createdAt: Date.now() });
+  return ref.id;
+}
+export async function setMedicineActive(memberId, medId, active) {
+  if (!fb) {
+    memMeds[memberId] = (memMeds[memberId] || []).map((x) => (x.id === medId ? { ...x, active } : x));
+    demoMedsSave(memMeds);
+    return;
+  }
+  await fb.F.setDoc(fb.F.doc(fb.db, "members", memberId, "medicines", medId), { active }, { merge: true });
 }

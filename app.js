@@ -1,4 +1,5 @@
 import * as store from "./store.js";
+import { SLOTS, MEALS, timeText, remainingDays, todayISO, buildIcs } from "./reminders.js";
 
 const $app = document.getElementById("app");
 const $toast = document.getElementById("toast");
@@ -87,6 +88,9 @@ async function render() {
     if (page === "member") return await viewProfile(id);
     if (page === "add") return viewForm(null);
     if (page === "edit") return viewForm(await store.getMember(id));
+    if (page === "meds") return await viewMeds(id);
+    if (page === "addmed") return await viewMedForm(id, "");
+    if (page === "editmed") { const [mid, medId] = id.split("."); return await viewMedForm(mid, medId); }
     go("#");
   } catch (e) {
     console.error(e);
@@ -172,18 +176,13 @@ function memberCard(m) {
   </button>`;
 }
 
-// ---------- প্রোফাইল ----------
-async function viewProfile(id) {
-  const m = await store.getMember(id);
-  if (!m) return go("#members");
+// ---------- প্রোফাইলের উপরের অংশ (সব ট্যাবে এক) ----------
+function profileTop(m, active) {
   const child = isChild(m.dob);
-  const bpClass = m.bp === "high" ? "alert" : m.bp === "low" ? "warn" : m.bp === "normal" ? "ok" : "";
-  const diaClass = m.diabetes === "yes" ? "alert" : m.diabetes === "no" ? "ok" : "";
-  const lastBP = m.lastBP && m.lastBP.sys ? `${bn(m.lastBP.sys)}/${bn(m.lastBP.dia)}` : "—";
-  const lastSugar = m.lastSugar && m.lastSugar.value ? bn(m.lastSugar.value) : "—";
-  const bg = m.bloodGroup && m.bloodGroup !== "unknown" ? esc(m.bloodGroup) : "?";
-
-  $app.innerHTML = `
+  const tab = (key, label, to) => to
+    ? `<button class="tab ${active === key ? "active" : ""}" data-go="${to}">${label}</button>`
+    : `<button class="tab off" data-act="soon">${label}</button>`;
+  return `
     <div class="topbar">
       <button class="icon-btn" data-go="#members" aria-label="ফিরে যান">←</button>
       <h2>প্রোফাইল</h2>
@@ -198,13 +197,32 @@ async function viewProfile(id) {
         <div class="sub">${m.weightKg ? "ওজন " + bn(m.weightKg) + " কেজি" : ""}</div>
       </div>
     </div>
-
     <div class="tabs" role="tablist">
-      <button class="tab active">সারসংক্ষেপ</button>
-      <button class="tab off" data-act="soon">${child ? "টিকা" : "ওষুধ"}</button>
-      <button class="tab off" data-act="soon">${child ? "বৃদ্ধি" : "রেকর্ড"}</button>
-      <button class="tab off" data-act="soon">চিকিৎসা</button>
-    </div>
+      ${tab("summary", "সারসংক্ষেপ", `#member-${esc(m.id)}`)}
+      ${tab("meds", "ওষুধ", `#meds-${esc(m.id)}`)}
+      ${tab("x", child ? "টিকা ও বৃদ্ধি" : "রেকর্ড", "")}
+      ${tab("y", "চিকিৎসা", "")}
+    </div>`;
+}
+
+// ---------- প্রোফাইল ----------
+async function viewProfile(id) {
+  const m = await store.getMember(id);
+  if (!m) return go("#members");
+  const child = isChild(m.dob);
+  const bpClass = m.bp === "high" ? "alert" : m.bp === "low" ? "warn" : m.bp === "normal" ? "ok" : "";
+  const diaClass = m.diabetes === "yes" ? "alert" : m.diabetes === "no" ? "ok" : "";
+  const lastBP = m.lastBP && m.lastBP.sys ? `${bn(m.lastBP.sys)}/${bn(m.lastBP.dia)}` : "—";
+  const lastSugar = m.lastSugar && m.lastSugar.value ? bn(m.lastSugar.value) : "—";
+  const bg = m.bloodGroup && m.bloodGroup !== "unknown" ? esc(m.bloodGroup) : "?";
+  let meds = [];
+  try {
+    const today = todayISO();
+    meds = (await store.listMedicines(m.id)).filter((x) => x.active !== false && remainingDays(x, today) !== 0);
+  } catch (e) {}
+
+  $app.innerHTML = `
+    ${profileTop(m, "summary")}
 
     <div class="card emergency">
       <h3>🚨 ইমার্জেন্সি কার্ড</h3>
@@ -237,6 +255,14 @@ async function viewProfile(id) {
     </div>`}
 
     <div class="card">
+      <h3 class="sec">💊 চলমান ওষুধ</h3>
+      ${meds.length
+        ? meds.slice(0, 4).map((x) => `<div class="row"><span class="k">${esc(x.name)}</span><span class="v">${(x.slots || []).map(timeText).map(esc).join(", ")}</span></div>`).join("")
+        : `<div class="sub">কোনো ওষুধ লেখা নেই</div>`}
+      <button class="link-btn" data-go="#meds-${esc(m.id)}">${meds.length > 4 ? `সব ওষুধ দেখুন (${bn(meds.length)}) →` : "ওষুধ দেখুন ও যোগ করুন →"}</button>
+    </div>
+
+    <div class="card">
       <div class="row"><span class="k">জন্মতারিখ</span><span class="v">${m.dob ? dateBn(m.dob) : "—"}</span></div>
       <div class="row"><span class="k">অ্যালার্জি</span><span class="v">${esc(m.allergies) || "—"}</span></div>
       <div class="row"><span class="k">আগের অসুখ/অপারেশন</span><span class="v">${esc(m.pastIllness) || "—"}</span></div>
@@ -244,7 +270,7 @@ async function viewProfile(id) {
 
     <div class="card soon">
       ${child ? "টিকার তালিকা, ওজন-উচ্চতার গ্রাফ ও খাবারের পরামর্শ পরের ধাপে আসছে।"
-              : "ওষুধের সময়, রেকর্ডের গ্রাফ ও চিকিৎসার ইতিহাস পরের ধাপে আসছে।"}
+              : "রেকর্ডের গ্রাফ ও চিকিৎসার ইতিহাস পরের ধাপে আসছে।"}
     </div>
 
     <div class="actions">
@@ -253,6 +279,129 @@ async function viewProfile(id) {
         ? `<button class="btn ghost block" data-act="unarchive" data-id="${esc(m.id)}">আর্কাইভ থেকে ফিরিয়ে আনুন</button>`
         : `<button class="btn danger block" data-act="archive" data-id="${esc(m.id)}">আর্কাইভ করুন</button>`}
     </div>`;
+}
+
+// ---------- ওষুধের তালিকা ----------
+function medCard(memId, x, finished) {
+  const left = remainingDays(x);
+  const leftText = x.days ? (left === 0 ? "কোর্স শেষ" : `আরও ${bn(left)} দিন`) : "চলমান";
+  const stopped = x.active === false;
+  return `<div class="card med ${finished ? "stopped" : ""}">
+    <div class="med-head">
+      <div class="med-name">${esc(x.name)}</div>
+      <span class="chip soft">${stopped ? "বন্ধ" : leftText}</span>
+    </div>
+    ${x.dose ? `<div class="sub">${esc(x.dose)}</div>` : ""}
+    <div class="slots">${(x.slots || []).map((s) => `<span class="chip soft">${esc(timeText(s))}</span>`).join("")}</div>
+    <div class="sub">${esc(MEALS[x.meal] || MEALS.any)}${x.note ? " · " + esc(x.note) : ""}</div>
+    <div class="med-actions">
+      <button class="btn ghost" data-go="#editmed-${esc(memId)}.${esc(x.id)}">✎ বদলান</button>
+      ${finished
+        ? `<button class="btn ghost" data-act="start-med" data-mem="${esc(memId)}" data-id="${esc(x.id)}">↻ আবার শুরু</button>`
+        : `<button class="btn ghost" data-act="ics-one" data-mem="${esc(memId)}" data-id="${esc(x.id)}">⏰ রিমাইন্ডার</button>
+           <button class="btn danger" data-act="stop-med" data-mem="${esc(memId)}" data-id="${esc(x.id)}">বন্ধ করুন</button>`}
+    </div>
+  </div>`;
+}
+
+async function viewMeds(id) {
+  const m = await store.getMember(id);
+  if (!m) return go("#members");
+  const all = await store.listMedicines(id);
+  const today = todayISO();
+  const done = (x) => x.active === false || remainingDays(x, today) === 0;
+  const first = (x) => (x.slots && x.slots[0] && x.slots[0].time) || "";
+  const cur = all.filter((x) => !done(x)).sort((a, b) => first(a).localeCompare(first(b)));
+  const old = all.filter(done);
+  $app.innerHTML = `
+    ${profileTop(m, "meds")}
+    ${demoBanner()}
+    ${cur.length ? cur.map((x) => medCard(id, x, false)).join("") : `<div class="card soon">এখন কোনো চলমান ওষুধ নেই</div>`}
+    <button class="btn peach block add-btn" data-go="#addmed-${esc(id)}">➕ নতুন ওষুধ যোগ করুন</button>
+    ${cur.length ? `<button class="btn ghost block" data-act="ics-all" data-mem="${esc(id)}">⏰ সব ওষুধের রিমাইন্ডার ক্যালেন্ডারে যোগ করুন</button>
+      <p class="note-text">বাটনে চাপলে একটি ক্যালেন্ডার ফাইল নামবে। ফাইলটি খুলে ফোনের ক্যালেন্ডারে যোগ করুন, তাহলে সময়মতো অ্যালার্ম বাজবে। যেসব ওষুধের দিন লেখা নেই, তাদের জন্য ${bn(90)} দিনের রিমাইন্ডার বসে। ওষুধ বদলালে ক্যালেন্ডার থেকে পুরোনো রিমাইন্ডার মুছে নতুন ফাইল যোগ করুন।</p>` : ""}
+    ${old.length ? `<details class="old"><summary>বন্ধ বা শেষ হওয়া ওষুধ (${bn(old.length)})</summary>${old.map((x) => medCard(id, x, true)).join("")}</details>` : ""}
+    <p class="note-text">প্রেসক্রিপশন দেখে লিখুন। এই তালিকা ডাক্তারের পরামর্শের বিকল্প নয়।</p>`;
+}
+
+// ---------- ওষুধ যোগ / সম্পাদনা ----------
+async function viewMedForm(memberId, medId) {
+  const m = await store.getMember(memberId);
+  if (!m) return go("#members");
+  const med = medId ? await store.getMedicine(memberId, medId) : null;
+  if (medId && !med) return go("#meds-" + memberId);
+  const x = med || { name: "", dose: "", meal: "after", startDate: todayISO(), days: null, note: "", slots: [{ key: "morning", time: "08:00" }] };
+  const slotOf = (k) => (x.slots || []).find((s) => s.key === k);
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
+      <h2>${med ? "ওষুধ বদলান" : "নতুন ওষুধ"}</h2>
+    </div>
+    <p class="note-text" style="margin-top:0">${esc(m.name)}-এর জন্য</p>
+    <form id="medf">
+      <div class="field"><label for="mname">ওষুধের নাম *</label><input type="text" id="mname" name="name" value="${esc(x.name)}" required></div>
+      <div class="field"><label for="mdose">মাত্রা <span class="hint">(যেমন ৫০০ মিগ্রা, ১টি)</span></label><input type="text" id="mdose" name="dose" value="${esc(x.dose)}"></div>
+
+      <fieldset>
+        <legend>কখন খাবেন *</legend>
+        ${SLOTS.map((s) => {
+          const cur = slotOf(s.key);
+          return `<div class="slotrow">
+            <label><input type="checkbox" name="slot-${s.key}" ${cur ? "checked" : ""}> ${s.label}</label>
+            <input type="time" name="time-${s.key}" value="${esc(cur ? cur.time : s.time)}" aria-label="${s.label}ের সময়">
+          </div>`;
+        }).join("")}
+      </fieldset>
+
+      <div class="field"><label for="mmeal">খাবারের সাথে</label>
+        <select id="mmeal" name="meal">${Object.entries(MEALS).map(([k, v]) => `<option value="${k}" ${x.meal === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+      <div class="two">
+        <div class="field"><label for="mstart">শুরুর তারিখ</label><input type="date" id="mstart" name="startDate" value="${esc(x.startDate || todayISO())}"></div>
+        <div class="field"><label for="mdays">কতদিন <span class="hint">(ফাঁকা = চলমান)</span></label><input type="number" id="mdays" name="days" min="1" max="365" inputmode="numeric" value="${esc(x.days ?? "")}"></div>
+      </div>
+      <div class="field"><label for="mnote">নোট <span class="hint">(কেন খাচ্ছেন, ডাক্তারের নির্দেশ)</span></label><input type="text" id="mnote" name="note" value="${esc(x.note)}"></div>
+
+      <div class="err" id="merr"></div>
+      <button class="btn block" type="submit">সেভ করুন</button>
+    </form>`;
+
+  const form = document.getElementById("medf");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const slots = SLOTS.filter((s) => f.get("slot-" + s.key)).map((s) => ({ key: s.key, time: f.get("time-" + s.key) || s.time }));
+    const name = String(f.get("name")).trim();
+    const days = f.get("days") === "" ? null : Math.floor(Number(f.get("days")));
+    const err = document.getElementById("merr");
+    if (!name) { err.textContent = "ওষুধের নাম দিতে হবে।"; return; }
+    if (!slots.length) { err.textContent = "অন্তত একটি সময় বেছে নিন।"; return; }
+    if (days !== null && !(days > 0)) { err.textContent = "দিনের সংখ্যা ঠিক নয়।"; return; }
+    const data = {
+      id: med ? med.id : undefined,
+      name, slots, days,
+      dose: String(f.get("dose")).trim(),
+      meal: f.get("meal"),
+      startDate: f.get("startDate") || todayISO(),
+      note: String(f.get("note")).trim(),
+    };
+    try {
+      await store.saveMedicine(memberId, data);
+      toast("সেভ হয়েছে ✔");
+      go("#meds-" + memberId);
+    } catch (er) {
+      console.error(er);
+      err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
+    }
+  };
+}
+
+function downloadIcs(name, text) {
+  const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 // ---------- ফর্ম (যোগ / সম্পাদনা) ----------
@@ -378,6 +527,26 @@ document.addEventListener("click", async (e) => {
     if (confirm("এই সদস্যকে আর্কাইভ করবেন? তথ্য মুছবে না, পরে ফিরিয়ে আনা যাবে।")) {
       await store.setArchived(t.dataset.id, true); toast("আর্কাইভ হয়েছে"); go("#members");
     }
+    return;
+  }
+  if (act === "ics-one" || act === "ics-all") {
+    const mm = await store.getMember(t.dataset.mem);
+    const meds = await store.listMedicines(t.dataset.mem);
+    const list = act === "ics-one" ? meds.filter((x) => x.id === t.dataset.id) : meds;
+    const { text, events } = buildIcs({ memberName: mm ? mm.name : "", medicines: list });
+    if (!events) return toast("রিমাইন্ডার বানানোর মতো চলমান ওষুধ নেই");
+    downloadIcs("oshudh-reminder.ics", text);
+    return toast("ফাইল নামছে। খুলে ক্যালেন্ডারে যোগ করুন");
+  }
+  if (act === "stop-med") {
+    if (confirm("এই ওষুধ বন্ধ করবেন? তথ্য মুছবে না, পরে আবার শুরু করা যাবে।")) {
+      await store.setMedicineActive(t.dataset.mem, t.dataset.id, false); toast("বন্ধ করা হয়েছে"); render();
+    }
+    return;
+  }
+  if (act === "start-med") {
+    await store.saveMedicine(t.dataset.mem, { id: t.dataset.id, active: true, startDate: todayISO() });
+    toast("আবার শুরু হয়েছে"); render();
     return;
   }
   if (act === "unarchive") {
