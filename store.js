@@ -66,8 +66,18 @@ export async function init(onAuth) {
   });
 }
 
-export async function login(email, password) {
-  await fb.A.signInWithEmailAndPassword(fb.auth, email.trim(), password);
+export async function loginGoogle() {
+  const provider = new fb.A.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  try {
+    await fb.A.signInWithPopup(fb.auth, provider);
+  } catch (e) {
+    if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
+      await fb.A.signInWithRedirect(fb.auth, provider);
+    } else if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") {
+      throw e;
+    }
+  }
 }
 export async function logout() { if (fb) await fb.A.signOut(fb.auth); }
 

@@ -74,6 +74,7 @@ button { cursor: pointer; }
 .btn.peach { background: var(--peach); color: #3a1d08; }
 .btn.ghost { background: var(--brand-soft); color: var(--brand-dark); }
 .btn.danger { background: var(--red-soft); color: var(--red); }
+.btn.google { background: var(--card); color: var(--text); border: 1.5px solid var(--line); }
 .btn.block { width: 100%; }
 .btn:active { transform: scale(0.98); }
 .topbar {

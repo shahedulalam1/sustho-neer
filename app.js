@@ -109,19 +109,13 @@ function viewLogin() {
     <div class="welcome">
       <img class="logo" src="icon.svg" alt="">
       <h1>সুস্থ নীড়</h1>
-      <p>শুধু পরিবারের জন্য। লগইন করুন।</p>
-      <form id="login" class="card" style="width:100%;text-align:left">
-        <div class="field"><label>ইমেইল</label><input type="email" name="email" required autocomplete="username"></div>
-        <div class="field"><label>পাসওয়ার্ড</label><input type="password" name="pw" required autocomplete="current-password"></div>
-        <div class="err" id="lerr">${""}</div>
-        <button class="btn block" type="submit">প্রবেশ করুন</button>
-      </form>
+      <p>শুধু পরিবারের জন্য। নিজের Google অ্যাকাউন্ট দিয়ে প্রবেশ করুন।</p>
+      <button class="btn big google" id="gbtn">Google দিয়ে প্রবেশ করুন</button>
+      <div class="err" id="lerr"></div>
     </div>`;
-  document.getElementById("login").onsubmit = async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    try { await store.login(f.get("email"), f.get("pw")); }
-    catch (err) { document.getElementById("lerr").textContent = "ইমেইল বা পাসওয়ার্ড ঠিক নয়।"; }
+  document.getElementById("gbtn").onclick = async () => {
+    try { await store.loginGoogle(); }
+    catch (err) { document.getElementById("lerr").textContent = "প্রবেশ করা যায়নি। আবার চেষ্টা করুন।"; }
   };
 }
 
