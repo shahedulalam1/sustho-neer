@@ -60,12 +60,36 @@ const demoMedsLoad = () => {
 const demoMedsSave = (o) => { try { localStorage.setItem(MKEY, JSON.stringify(o)); } catch (e) {} };
 let memMeds = null;
 
+const RKEY = "sn_readings_v1";
+const demoReadingsLoad = () => {
+  try {
+    const raw = localStorage.getItem(RKEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  const iso = (daysAgo) => {
+    const d = new Date(); d.setDate(d.getDate() - daysAgo);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const bp = [[12, 150, 95], [9, 146, 92], [7, 142, 90], [5, 138, 88], [3, 140, 90], [1, 134, 86]];
+  const su = [[11, 8.4, "fasting"], [8, 7.6, "fasting"], [6, 9.8, "after"], [4, 7.1, "fasting"], [2, 8.2, "fasting"]];
+  const seed = { d1: [
+    ...bp.map(([a, sys, dia], i) => ({ id: "db" + i, type: "bp", date: iso(a), time: "08:00", sys, dia, note: "", createdAt: i })),
+    ...su.map(([a, value, ctx], i) => ({ id: "ds" + i, type: "sugar", date: iso(a), time: "07:30", value, unit: "mmol", ctx, note: "", createdAt: i })),
+  ] };
+  demoReadingsSave(seed);
+  return seed;
+};
+const demoReadingsSave = (o) => { try { localStorage.setItem(RKEY, JSON.stringify(o)); } catch (e) {} };
+let memReadings = null;
+
 export function clearDemo() {
-  try { localStorage.removeItem(KEY); localStorage.removeItem(MKEY); } catch (e) {}
+  try { localStorage.removeItem(KEY); localStorage.removeItem(MKEY); localStorage.removeItem(RKEY); } catch (e) {}
   mem = [];
   memMeds = {};
+  memReadings = {};
   demoSave([]);
   demoMedsSave({});
+  demoReadingsSave({});
 }
 let mem = null; // ডেমো ডেটার কপি
 
@@ -74,6 +98,7 @@ export async function init(onAuth) {
   if (!isConfigured) {
     mem = demoLoad();
     memMeds = demoMedsLoad();
+    memReadings = demoReadingsLoad();
     onAuth({ demo: true });
     return;
   }
@@ -185,4 +210,32 @@ export async function setMedicineActive(memberId, medId, active) {
     return;
   }
   await fb.F.setDoc(fb.F.doc(fb.db, "members", memberId, "medicines", medId), { active }, { merge: true });
+}
+
+// ---------- মাপ (রক্তচাপ, সুগার, ওজন) ----------
+export async function listReadings(memberId) {
+  if (!fb) return [...(memReadings[memberId] || [])];
+  const snap = await fb.F.getDocs(fb.F.collection(fb.db, "members", memberId, "readings"));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+export async function addReading(memberId, r) {
+  const data = { ...r, createdAt: Date.now() };
+  delete data.id;
+  if (!fb) {
+    const list = memReadings[memberId] || (memReadings[memberId] = []);
+    const id = "r" + Date.now();
+    list.push({ ...data, id });
+    demoReadingsSave(memReadings);
+    return id;
+  }
+  const ref = await fb.F.addDoc(fb.F.collection(fb.db, "members", memberId, "readings"), data);
+  return ref.id;
+}
+export async function deleteReading(memberId, readingId) {
+  if (!fb) {
+    memReadings[memberId] = (memReadings[memberId] || []).filter((x) => x.id !== readingId);
+    demoReadingsSave(memReadings);
+    return;
+  }
+  await fb.F.deleteDoc(fb.F.doc(fb.db, "members", memberId, "readings", readingId));
 }

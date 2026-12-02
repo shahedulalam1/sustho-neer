@@ -194,3 +194,29 @@ h3.sec { font-size: 1.1rem; margin-bottom: 6px; }
 .note-text { color: var(--muted); font-size: 0.9rem; margin: 10px 2px; }
 details.old { margin: 14px 0; }
 details.old summary { cursor: pointer; padding: 10px 2px; font-weight: 600; color: var(--brand-dark); }
+
+/* ---------- রেকর্ড ও গ্রাফ ---------- */
+.seg { display: flex; gap: 6px; background: var(--brand-soft); border-radius: 16px; padding: 5px; margin-bottom: 12px; }
+.seg button { flex: 1; border: 0; background: none; border-radius: 12px; padding: 10px 6px; font-weight: 600; color: var(--brand-dark); }
+.seg button.on { background: var(--card); box-shadow: var(--shadow); }
+.rec-big { font-size: 2.2rem; font-weight: 800; line-height: 1.2; }
+.chart-wrap { margin-top: 12px; }
+.chart { width: 100%; height: auto; display: block; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 9px; }
+.chart .l1 { fill: none; stroke: var(--brand); stroke-width: 2.5; stroke-linejoin: round; }
+.chart .l2 { fill: none; stroke: var(--peach); stroke-width: 2.5; stroke-linejoin: round; }
+.chart .dot { stroke: var(--card); stroke-width: 1.5; }
+.chart .dot.ok { fill: var(--green); }
+.chart .dot.warn { fill: var(--amber); }
+.chart .dot.alert { fill: var(--red); }
+.chart .dot.none { fill: var(--brand); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
+.legend .k1::before, .legend .k2::before { content: ""; display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.legend .k1::before { background: var(--brand); }
+.legend .k2::before { background: var(--peach); }
+.rec { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rec:last-child { border-bottom: 0; }
+.rec-main { flex: 1; min-width: 0; }
+.rec-val { font-weight: 700; font-size: 1.1rem; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip.alert { background: var(--red-soft); color: var(--red); }

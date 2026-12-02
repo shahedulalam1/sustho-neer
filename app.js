@@ -1,5 +1,6 @@
 import * as store from "./store.js";
 import { SLOTS, MEALS, timeText, remainingDays, todayISO, buildIcs } from "./reminders.js";
+import { UNIT_LABEL, SUGAR_CTX, bpStatus, sugarStatus, sortAsc, readingText, readingStatus, chartSvg } from "./health.js";
 
 const $app = document.getElementById("app");
 const $toast = document.getElementById("toast");
@@ -90,6 +91,8 @@ async function render() {
     if (page === "edit") return viewForm(await store.getMember(id));
     if (page === "meds") return await viewMeds(id);
     if (page === "addmed") return await viewMedForm(id, "");
+    if (page === "records") { const [rid, type] = id.split("."); return await viewRecords(rid, type); }
+    if (page === "addrec") { const [rid, type] = id.split("."); return await viewRecForm(rid, type); }
     if (page === "editmed") { const [mid, medId] = id.split("."); return await viewMedForm(mid, medId); }
     go("#");
   } catch (e) {
@@ -200,7 +203,8 @@ function profileTop(m, active) {
     <div class="tabs" role="tablist">
       ${tab("summary", "সারসংক্ষেপ", `#member-${esc(m.id)}`)}
       ${tab("meds", "ওষুধ", `#meds-${esc(m.id)}`)}
-      ${tab("x", child ? "টিকা ও বৃদ্ধি" : "রেকর্ড", "")}
+      ${tab("records", "রেকর্ড", `#records-${esc(m.id)}.${child ? "weight" : "bp"}`)}
+      ${child ? tab("x", "টিকা ও বৃদ্ধি", "") : ""}
       ${tab("y", "চিকিৎসা", "")}
     </div>`;
 }
@@ -213,6 +217,7 @@ async function viewProfile(id) {
   const bpClass = m.bp === "high" ? "alert" : m.bp === "low" ? "warn" : m.bp === "normal" ? "ok" : "";
   const diaClass = m.diabetes === "yes" ? "alert" : m.diabetes === "no" ? "ok" : "";
   const lastBP = m.lastBP && m.lastBP.sys ? `${bn(m.lastBP.sys)}/${bn(m.lastBP.dia)}` : "—";
+  const sugarUnit = UNIT_LABEL[(m.lastSugar && m.lastSugar.unit) || "mmol"];
   const lastSugar = m.lastSugar && m.lastSugar.value ? bn(m.lastSugar.value) : "—";
   const bg = m.bloodGroup && m.bloodGroup !== "unknown" ? esc(m.bloodGroup) : "?";
   let meds = [];
@@ -249,7 +254,7 @@ async function viewProfile(id) {
       <div class="stat ${diaClass}">
         <div class="lbl">ডায়াবেটিস</div>
         <div class="val">${DIA_LABEL[m.diabetes] || DIA_LABEL.unknown}</div>
-        <div class="meta">${m.lastSugar && m.lastSugar.value ? "শেষ সুগার " + lastSugar + " mmol/L" : "সুগারের মাপ লেখা নেই"}</div>
+        <div class="meta">${m.lastSugar && m.lastSugar.value ? "শেষ সুগার " + lastSugar + " " + sugarUnit : "সুগারের মাপ লেখা নেই"}</div>
         <div class="meta">${m.lastSugar && m.lastSugar.date ? dateBn(m.lastSugar.date) : ""}</div>
       </div>
     </div>`}
@@ -269,8 +274,8 @@ async function viewProfile(id) {
     </div>
 
     <div class="card soon">
-      ${child ? "টিকার তালিকা, ওজন-উচ্চতার গ্রাফ ও খাবারের পরামর্শ পরের ধাপে আসছে।"
-              : "রেকর্ডের গ্রাফ ও চিকিৎসার ইতিহাস পরের ধাপে আসছে।"}
+      ${child ? "টিকার তালিকা, উচ্চতার গ্রাফ ও খাবারের পরামর্শ পরের ধাপে আসছে। ওজনের গ্রাফ “রেকর্ড” ট্যাবে আছে।"
+              : "চিকিৎসার ইতিহাস পরের ধাপে আসছে। রক্তচাপ-সুগারের গ্রাফ দেখতে উপরের “রেকর্ড” ট্যাবে যান।"}
     </div>
 
     <div class="actions">
@@ -395,6 +400,152 @@ async function viewMedForm(memberId, medId) {
   };
 }
 
+// ---------- রেকর্ড (রক্তচাপ, সুগার, ওজন) ----------
+const REC_TYPES = { bp: "রক্তচাপ", sugar: "সুগার", weight: "ওজন" };
+const shortDate = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : `${bn(d.getDate())}/${bn(d.getMonth() + 1)}`; };
+const goodType = (t, child) => (child ? "weight" : REC_TYPES[t] ? t : "bp");
+
+// সবচেয়ে নতুন মাপ অনুযায়ী সদস্যের প্রোফাইল-সারসংক্ষেপ হালনাগাদ
+async function syncLatest(memberId, type) {
+  const list = sortAsc((await store.listReadings(memberId)).filter((r) => r.type === type));
+  const last = list[list.length - 1];
+  if (type === "bp") await store.saveMember({ id: memberId, lastBP: last ? { sys: last.sys, dia: last.dia, date: last.date } : null });
+  if (type === "sugar") await store.saveMember({ id: memberId, lastSugar: last ? { value: last.value, unit: last.unit || "mmol", date: last.date } : null });
+  if (type === "weight" && last) await store.saveMember({ id: memberId, weightKg: last.weightKg });
+}
+
+async function viewRecords(id, typeIn) {
+  const m = await store.getMember(id);
+  if (!m) return go("#members");
+  const child = isChild(m.dob);
+  const type = goodType(typeIn, child);
+  const all = sortAsc((await store.listReadings(id)).filter((r) => r.type === type));
+  const last = all[all.length - 1];
+  const recent = all.slice(-30);
+  const lastSt = last ? readingStatus(last) : null;
+
+  let chart = "";
+  if (recent.length >= 2) {
+    const labels = [shortDate(recent[0].date), shortDate(recent[recent.length - 1].date)];
+    if (type === "bp") {
+      chart = chartSvg({ aria: "রক্তচাপের গ্রাফ", labels, series: [
+        { cls: "l1", pts: recent.map((r) => ({ y: r.sys, level: bpStatus(r.sys, r.dia).level })) },
+        { cls: "l2", pts: recent.map((r) => ({ y: r.dia, level: bpStatus(r.sys, r.dia).level })) },
+      ] });
+    } else if (type === "sugar") {
+      // গ্রাফে সব সুগার mmol/L-এ
+      chart = chartSvg({ aria: "সুগারের গ্রাফ (mmol/L)", labels, series: [
+        { cls: "l1", pts: recent.map((r) => ({ y: Math.round((r.unit === "mgdl" ? r.value / 18 : r.value) * 10) / 10, level: readingStatus(r).level })) },
+      ] });
+    } else {
+      chart = chartSvg({ aria: "ওজনের গ্রাফ", labels, series: [{ cls: "l1", pts: recent.map((r) => ({ y: r.weightKg })) }] });
+    }
+  }
+  const legend = type === "bp" ? `<div class="legend"><span class="k1">উপরের (সিস্টোলিক)</span><span class="k2">নিচের (ডায়াস্টোলিক)</span></div>`
+    : type === "sugar" ? `<div class="legend"><span class="k1">গ্রাফ mmol/L-এ দেখানো</span></div>` : "";
+
+  const extra = (r) => type === "sugar" ? SUGAR_CTX[r.ctx] || "" : "";
+  const rows = [...all].reverse().map((r) => {
+    const st = readingStatus(r);
+    return `<div class="rec">
+      <div class="rec-main">
+        <div class="rec-val">${readingText(r)} ${st ? `<span class="chip ${st.level}">${esc(st.label)}</span>` : ""}</div>
+        <div class="sub">${dateBn(r.date)}${r.time ? " · " + bn(r.time) : ""}${extra(r) ? " · " + esc(extra(r)) : ""}${r.note ? " · " + esc(r.note) : ""}</div>
+      </div>
+      <button class="icon-btn" data-act="del-rec" data-mem="${esc(id)}" data-id="${esc(r.id)}" data-type="${type}" aria-label="মুছুন">🗑</button>
+    </div>`;
+  }).join("");
+
+  const seg = child ? "" : `<div class="seg">${Object.entries(REC_TYPES).map(([k, v]) =>
+    `<button class="${k === type ? "on" : ""}" data-go="#records-${esc(id)}.${k}">${v}</button>`).join("")}</div>`;
+
+  $app.innerHTML = `
+    ${profileTop(m, "records")}
+    ${demoBanner()}
+    ${seg}
+    <div class="card">
+      ${last ? `
+        <div class="sub">শেষ মাপ · ${dateBn(last.date)}</div>
+        <div class="rec-big">${readingText(last)}</div>
+        ${lastSt ? `<span class="chip ${lastSt.level}">${esc(lastSt.label)}</span>` : ""}` :
+        `<div class="soon" style="padding:12px 0">এখনো কোনো ${REC_TYPES[type]}ের মাপ লেখা নেই</div>`}
+      ${chart ? `<div class="chart-wrap">${chart}</div>${legend}` : last ? `<p class="note-text">গ্রাফ দেখতে অন্তত দুটি মাপ লাগবে।</p>` : ""}
+    </div>
+    <button class="btn peach block add-btn" data-go="#addrec-${esc(id)}.${type}">➕ নতুন ${REC_TYPES[type]} যোগ করুন</button>
+    ${rows ? `<h3 class="sec">আগের মাপ (${bn(all.length)})</h3><div class="card">${rows}</div>` : ""}
+    ${type !== "weight" ? `<p class="note-text">রঙের সংকেত সাধারণ মান ধরে দেওয়া (রক্তচাপ: AHA, সুগার: NHS)। ডাক্তারের দেওয়া লক্ষ্যমাত্রা আলাদা হতে পারে, সেটাই মানুন। এটি চিকিৎসার বিকল্প নয়।</p>` : ""}`;
+}
+
+async function viewRecForm(id, typeIn) {
+  const m = await store.getMember(id);
+  if (!m) return go("#members");
+  const type = goodType(typeIn, isChild(m.dob));
+  let unitPref = "mmol";
+  try { unitPref = localStorage.getItem("sn_sugar_unit") || "mmol"; } catch (e) {}
+  const now = new Date();
+  const timeNow = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const fields = type === "bp" ? `
+      <div class="two">
+        <div class="field"><label for="sys">উপরের সংখ্যা *</label><input type="number" id="sys" name="sys" inputmode="numeric" min="40" max="300" required></div>
+        <div class="field"><label for="dia">নিচের সংখ্যা *</label><input type="number" id="dia" name="dia" inputmode="numeric" min="20" max="200" required></div>
+      </div>`
+    : type === "sugar" ? `
+      <div class="two">
+        <div class="field"><label for="val">সুগার *</label><input type="number" id="val" name="value" step="0.1" inputmode="decimal" min="0.5" max="1000" required></div>
+        <div class="field"><label for="unit">একক</label>
+          <select id="unit" name="unit"><option value="mmol" ${unitPref === "mmol" ? "selected" : ""}>mmol/L</option><option value="mgdl" ${unitPref === "mgdl" ? "selected" : ""}>mg/dL</option></select></div>
+      </div>
+      <p class="note-text" style="margin-top:-6px">যন্ত্রে সংখ্যা ৫–১০ এর মতো হলে mmol/L, ৯০–২০০ এর মতো হলে mg/dL।</p>
+      <div class="field"><label for="ctx">কখন মেপেছেন</label>
+        <select id="ctx" name="ctx">${Object.entries(SUGAR_CTX).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>`
+    : `<div class="field"><label for="kg">ওজন (কেজি) *</label><input type="number" id="kg" name="weightKg" step="0.1" inputmode="decimal" min="0.5" max="300" required></div>`;
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
+      <h2>নতুন ${REC_TYPES[type]}</h2>
+    </div>
+    <p class="note-text" style="margin-top:0">${esc(m.name)}-এর জন্য</p>
+    <form id="recf">
+      ${fields}
+      <div class="two">
+        <div class="field"><label for="rd">তারিখ</label><input type="date" id="rd" name="date" value="${todayISO()}" max="${todayISO()}"></div>
+        <div class="field"><label for="rt">সময়</label><input type="time" id="rt" name="time" value="${timeNow}"></div>
+      </div>
+      <div class="field"><label for="rn">নোট <span class="hint">(ঐচ্ছিক)</span></label><input type="text" id="rn" name="note"></div>
+      <div class="err" id="rerr"></div>
+      <button class="btn block" type="submit">সেভ করুন</button>
+    </form>`;
+  const form = document.getElementById("recf");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const err = document.getElementById("rerr");
+    const r = { type, date: f.get("date") || todayISO(), time: f.get("time") || "", note: String(f.get("note") || "").trim() };
+    if (type === "bp") {
+      r.sys = Math.round(Number(f.get("sys"))); r.dia = Math.round(Number(f.get("dia")));
+      if (!(r.sys >= 40 && r.sys <= 300 && r.dia >= 20 && r.dia <= 200)) { err.textContent = "সংখ্যা ঠিক মনে হচ্ছে না, আবার দেখুন।"; return; }
+      if (r.sys <= r.dia) { err.textContent = "উপরের সংখ্যা নিচের সংখ্যার চেয়ে বড় হওয়ার কথা। আবার দেখুন।"; return; }
+    } else if (type === "sugar") {
+      r.value = Number(f.get("value")); r.unit = f.get("unit") === "mgdl" ? "mgdl" : "mmol"; r.ctx = f.get("ctx") || "random";
+      const [lo, hi] = r.unit === "mgdl" ? [20, 1000] : [1.1, 55];
+      if (!(r.value >= lo && r.value <= hi)) { err.textContent = `সুগারের সংখ্যা ঠিক মনে হচ্ছে না (${UNIT_LABEL[r.unit]} এককে ${bn(lo)}–${bn(hi)})। এককটি দেখুন।`; return; }
+      try { localStorage.setItem("sn_sugar_unit", r.unit); } catch (er) {}
+    } else {
+      r.weightKg = Number(f.get("weightKg"));
+      if (!(r.weightKg >= 0.5 && r.weightKg <= 300)) { err.textContent = "ওজন ঠিক মনে হচ্ছে না।"; return; }
+    }
+    try {
+      await store.addReading(id, r);
+      await syncLatest(id, type);
+      toast("সেভ হয়েছে ✔");
+      go(`#records-${id}.${type}`);
+    } catch (er) {
+      console.error(er);
+      err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
+    }
+  };
+}
+
 function downloadIcs(name, text) {
   const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -445,7 +596,7 @@ function viewForm(m) {
         <div class="field"><label>ডায়াবেটিস</label>
           <select name="diabetes">${Object.entries(DIA_LABEL).map(([k, v]) => opt(k, m.diabetes || "unknown", v)).join("")}</select></div>
         <div class="two">
-          <div class="field"><label>শেষ সুগার <span class="hint">(mmol/L)</span></label><input type="number" name="sugar" step="0.1" min="0" max="60" inputmode="decimal" value="${esc(m.lastSugar?.value ?? "")}"></div>
+          <div class="field"><label>শেষ সুগার <span class="hint">(${UNIT_LABEL[m.lastSugar?.unit || "mmol"]})</span></label><input type="number" name="sugar" step="0.1" min="0" max="${m.lastSugar?.unit === "mgdl" ? 1000 : 60}" inputmode="decimal" value="${esc(m.lastSugar?.value ?? "")}"></div>
           <div class="field"><label>মাপের তারিখ</label><input type="date" name="sugardate" value="${esc(m.lastSugar?.date ?? "")}"></div>
         </div>
       </fieldset>
@@ -492,7 +643,7 @@ function viewForm(m) {
       bp: f.get("bp"),
       diabetes: f.get("diabetes"),
       lastBP: num("sys") && num("dia") ? { sys: num("sys"), dia: num("dia"), date: f.get("bpdate") || "" } : null,
-      lastSugar: num("sugar") ? { value: num("sugar"), date: f.get("sugardate") || "" } : null,
+      lastSugar: num("sugar") ? { value: num("sugar"), unit: m.lastSugar?.unit || "mmol", date: f.get("sugardate") || "" } : null,
       allergies: String(f.get("allergies")).trim(),
       pastIllness: String(f.get("pastIllness")).trim(),
       photo,
@@ -547,6 +698,14 @@ document.addEventListener("click", async (e) => {
   if (act === "start-med") {
     await store.saveMedicine(t.dataset.mem, { id: t.dataset.id, active: true, startDate: todayISO() });
     toast("আবার শুরু হয়েছে"); render();
+    return;
+  }
+  if (act === "del-rec") {
+    if (confirm("এই মাপটি মুছে ফেলবেন?")) {
+      await store.deleteReading(t.dataset.mem, t.dataset.id);
+      await syncLatest(t.dataset.mem, t.dataset.type);
+      toast("মুছে ফেলা হয়েছে"); render();
+    }
     return;
   }
   if (act === "unarchive") {
