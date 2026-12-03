@@ -38,6 +38,7 @@ export function readingText(r) {
   if (r.type === "bp") return `${bn(r.sys)}/${bn(r.dia)}`;
   if (r.type === "sugar") return `${bn(r.value)} ${UNIT_LABEL[r.unit || "mmol"]}`;
   if (r.type === "weight") return `${bn(r.weightKg)} কেজি`;
+  if (r.type === "height") return `${bn(r.heightCm)} সেমি`;
   return "";
 }
 export function readingStatus(r) {

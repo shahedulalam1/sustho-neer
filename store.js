@@ -82,6 +82,11 @@ const demoReadingsLoad = () => {
 const demoReadingsSave = (o) => { try { localStorage.setItem(RKEY, JSON.stringify(o)); } catch (e) {} };
 let memReadings = null;
 
+const XKEY = "sn_vax_v1";
+const demoVaxLoad = () => { try { const raw = localStorage.getItem(XKEY); if (raw) return JSON.parse(raw); } catch (e) {} return {}; };
+const demoVaxSave = (o) => { try { localStorage.setItem(XKEY, JSON.stringify(o)); } catch (e) {} };
+let memVax = null;
+
 const VKEY = "sn_visits_v1";
 const demoVisitsLoad = () => {
   try {
@@ -99,11 +104,13 @@ const demoVisitsSave = (o) => { try { localStorage.setItem(VKEY, JSON.stringify(
 let memVisits = null;
 
 export function clearDemo() {
-  try { localStorage.removeItem(KEY); localStorage.removeItem(MKEY); localStorage.removeItem(RKEY); localStorage.removeItem(VKEY); } catch (e) {}
+  try { localStorage.removeItem(KEY); localStorage.removeItem(MKEY); localStorage.removeItem(RKEY); localStorage.removeItem(VKEY); localStorage.removeItem(XKEY); } catch (e) {}
   mem = [];
   memMeds = {};
   memReadings = {};
   memVisits = {};
+  memVax = {};
+  demoVaxSave({});
   demoSave([]);
   demoMedsSave({});
   demoReadingsSave({});
@@ -118,6 +125,7 @@ export async function init(onAuth) {
     memMeds = demoMedsLoad();
     memReadings = demoReadingsLoad();
     memVisits = demoVisitsLoad();
+    memVax = demoVaxLoad();
     onAuth({ demo: true });
     return;
   }
@@ -290,4 +298,32 @@ export async function deleteVisit(memberId, visitId) {
     return;
   }
   await fb.F.deleteDoc(fb.F.doc(fb.db, "members", memberId, "visits", visitId));
+}
+
+// ---------- শিশুর টিকা (members/{id}/vaccines, নথির নাম = টিকার কী) ----------
+export async function listVaccines(memberId) {
+  if (!fb) return (memVax[memberId] || []).map((x) => ({ ...x }));
+  const snap = await fb.F.getDocs(fb.F.collection(fb.db, "members", memberId, "vaccines"));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+export async function setVaccine(memberId, key, data) {
+  const clean = { ...data };
+  delete clean.id;
+  if (!fb) {
+    const list = memVax[memberId] || (memVax[memberId] = []);
+    const i = list.findIndex((x) => x.id === key);
+    if (i >= 0) list[i] = { ...list[i], ...clean, id: key }; else list.push({ ...clean, id: key });
+    demoVaxSave(memVax);
+    return key;
+  }
+  await fb.F.setDoc(fb.F.doc(fb.db, "members", memberId, "vaccines", key), clean, { merge: true });
+  return key;
+}
+export async function deleteVaccine(memberId, key) {
+  if (!fb) {
+    memVax[memberId] = (memVax[memberId] || []).filter((x) => x.id !== key);
+    demoVaxSave(memVax);
+    return;
+  }
+  await fb.F.deleteDoc(fb.F.doc(fb.db, "members", memberId, "vaccines", key));
 }

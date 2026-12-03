@@ -1,5 +1,6 @@
 import * as store from "./store.js";
 import { SLOTS, MEALS, timeText, remainingDays, todayISO, buildIcs } from "./reminders.js";
+import { SCHEDULE, WHEN_ORDER, buildVaxList, nextVax, careFor, CARE } from "./childcare.js";
 import { UNIT_LABEL, SUGAR_CTX, bpStatus, sugarStatus, sortAsc, readingText, readingStatus, chartSvg } from "./health.js";
 
 const $app = document.getElementById("app");
@@ -93,6 +94,10 @@ async function render() {
     if (page === "addmed") return await viewMedForm(id, "");
     if (page === "records") { const [rid, type] = id.split("."); return await viewRecords(rid, type); }
     if (page === "addrec") { const [rid, type] = id.split("."); return await viewRecForm(rid, type); }
+    if (page === "vax") return await viewVax(id);
+    if (page === "givevax") { const [mid, key] = id.split("."); return await viewGiveVax(mid, key); }
+    if (page === "addvax") return await viewAddVax(id);
+    if (page === "care") return await viewCare(id);
     if (page === "visits") return await viewVisits(id);
     if (page === "addvisit") return await viewVisitForm(id);
     if (page === "visit") { const [mid, vid] = id.split("."); return await viewVisit(mid, vid); }
@@ -209,7 +214,8 @@ function profileTop(m, active) {
       ${tab("summary", "সারসংক্ষেপ", `#member-${esc(m.id)}`)}
       ${tab("meds", "ওষুধ", `#meds-${esc(m.id)}`)}
       ${tab("records", "রেকর্ড", `#records-${esc(m.id)}.${child ? "weight" : "bp"}`)}
-      ${child ? tab("x", "টিকা ও বৃদ্ধি", "") : ""}
+      ${child ? tab("vax", "টিকা", `#vax-${esc(m.id)}`) : ""}
+      ${child ? tab("care", "যত্ন", `#care-${esc(m.id)}`) : ""}
       ${tab("visits", "চিকিৎসা", `#visits-${esc(m.id)}`)}
     </div>`;
 }
@@ -225,6 +231,8 @@ async function viewProfile(id) {
   const sugarUnit = UNIT_LABEL[(m.lastSugar && m.lastSugar.unit) || "mmol"];
   const lastSugar = m.lastSugar && m.lastSugar.value ? bn(m.lastSugar.value) : "—";
   const bg = m.bloodGroup && m.bloodGroup !== "unknown" ? esc(m.bloodGroup) : "?";
+  let vaxRows = [];
+  if (child) { try { vaxRows = buildVaxList(m.dob, await store.listVaccines(m.id), todayISO()); } catch (e) {} }
   let meds = [];
   try {
     const today = todayISO();
@@ -278,7 +286,7 @@ async function viewProfile(id) {
       <div class="row"><span class="k">আগের অসুখ/অপারেশন</span><span class="v">${esc(m.pastIllness) || "—"}</span></div>
     </div>
 
-    ${child ? `<div class="card soon">টিকার তালিকা, উচ্চতার গ্রাফ ও খাবারের পরামর্শ পরের ধাপে আসছে। ওজনের গ্রাফ “রেকর্ড” ট্যাবে আছে।</div>` : ""}
+    ${child ? nextVaxCard(m, vaxRows) : ""}
 
     <div class="actions">
       <button class="btn ghost block" data-go="#edit-${esc(m.id)}">✎ তথ্য বদলান</button>
@@ -403,9 +411,11 @@ async function viewMedForm(memberId, medId) {
 }
 
 // ---------- রেকর্ড (রক্তচাপ, সুগার, ওজন) ----------
-const REC_TYPES = { bp: "রক্তচাপ", sugar: "সুগার", weight: "ওজন" };
+const REC_TYPES = { bp: "রক্তচাপ", sugar: "সুগার", weight: "ওজন", height: "উচ্চতা" };
+const REC_OF = { bp: "রক্তচাপের", sugar: "সুগারের", weight: "ওজনের", height: "উচ্চতার" };
+const typesFor = (child) => (child ? ["weight", "height"] : ["bp", "sugar", "weight"]);
 const shortDate = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : `${bn(d.getDate())}/${bn(d.getMonth() + 1)}`; };
-const goodType = (t, child) => (child ? "weight" : REC_TYPES[t] ? t : "bp");
+const goodType = (t, child) => (typesFor(child).includes(t) ? t : typesFor(child)[0]);
 
 // সবচেয়ে নতুন মাপ অনুযায়ী সদস্যের প্রোফাইল-সারসংক্ষেপ হালনাগাদ
 async function syncLatest(memberId, type) {
@@ -414,6 +424,7 @@ async function syncLatest(memberId, type) {
   if (type === "bp") await store.saveMember({ id: memberId, lastBP: last ? { sys: last.sys, dia: last.dia, date: last.date } : null });
   if (type === "sugar") await store.saveMember({ id: memberId, lastSugar: last ? { value: last.value, unit: last.unit || "mmol", date: last.date } : null });
   if (type === "weight" && last) await store.saveMember({ id: memberId, weightKg: last.weightKg });
+  if (type === "height" && last) await store.saveMember({ id: memberId, heightCm: last.heightCm });
 }
 
 async function viewRecords(id, typeIn) {
@@ -440,7 +451,8 @@ async function viewRecords(id, typeIn) {
         { cls: "l1", pts: recent.map((r) => ({ y: Math.round((r.unit === "mgdl" ? r.value / 18 : r.value) * 10) / 10, level: readingStatus(r).level })) },
       ] });
     } else {
-      chart = chartSvg({ aria: "ওজনের গ্রাফ", labels, series: [{ cls: "l1", pts: recent.map((r) => ({ y: r.weightKg })) }] });
+      const key = type === "height" ? "heightCm" : "weightKg";
+      chart = chartSvg({ aria: REC_OF[type] + " গ্রাফ", labels, series: [{ cls: "l1", pts: recent.map((r) => ({ y: r[key] })) }] });
     }
   }
   const legend = type === "bp" ? `<div class="legend"><span class="k1">উপরের (সিস্টোলিক)</span><span class="k2">নিচের (ডায়াস্টোলিক)</span></div>`
@@ -458,8 +470,8 @@ async function viewRecords(id, typeIn) {
     </div>`;
   }).join("");
 
-  const seg = child ? "" : `<div class="seg">${Object.entries(REC_TYPES).map(([k, v]) =>
-    `<button class="${k === type ? "on" : ""}" data-go="#records-${esc(id)}.${k}">${v}</button>`).join("")}</div>`;
+  const seg = `<div class="seg">${typesFor(child).map((k) =>
+    `<button class="${k === type ? "on" : ""}" data-go="#records-${esc(id)}.${k}">${REC_TYPES[k]}</button>`).join("")}</div>`;
 
   $app.innerHTML = `
     ${profileTop(m, "records")}
@@ -470,12 +482,12 @@ async function viewRecords(id, typeIn) {
         <div class="sub">শেষ মাপ · ${dateBn(last.date)}</div>
         <div class="rec-big">${readingText(last)}</div>
         ${lastSt ? `<span class="chip ${lastSt.level}">${esc(lastSt.label)}</span>` : ""}` :
-        `<div class="soon" style="padding:12px 0">এখনো কোনো ${REC_TYPES[type]}ের মাপ লেখা নেই</div>`}
+        `<div class="soon" style="padding:12px 0">এখনো কোনো ${REC_OF[type]} মাপ লেখা নেই</div>`}
       ${chart ? `<div class="chart-wrap">${chart}</div>${legend}` : last ? `<p class="note-text">গ্রাফ দেখতে অন্তত দুটি মাপ লাগবে।</p>` : ""}
     </div>
     <button class="btn peach block add-btn" data-go="#addrec-${esc(id)}.${type}">➕ নতুন ${REC_TYPES[type]} যোগ করুন</button>
     ${rows ? `<h3 class="sec">আগের মাপ (${bn(all.length)})</h3><div class="card">${rows}</div>` : ""}
-    ${type !== "weight" ? `<p class="note-text">রঙের সংকেত সাধারণ মান ধরে দেওয়া (রক্তচাপ: AHA, সুগার: NHS)। ডাক্তারের দেওয়া লক্ষ্যমাত্রা আলাদা হতে পারে, সেটাই মানুন। এটি চিকিৎসার বিকল্প নয়।</p>` : ""}`;
+    ${type === "bp" || type === "sugar" ? `<p class="note-text">রঙের সংকেত সাধারণ মান ধরে দেওয়া (রক্তচাপ: AHA, সুগার: NHS)। ডাক্তারের দেওয়া লক্ষ্যমাত্রা আলাদা হতে পারে, সেটাই মানুন। এটি চিকিৎসার বিকল্প নয়।</p>` : ""}`;
 }
 
 async function viewRecForm(id, typeIn) {
@@ -500,6 +512,7 @@ async function viewRecForm(id, typeIn) {
       <p class="note-text" style="margin-top:-6px">যন্ত্রে সংখ্যা ৫–১০ এর মতো হলে mmol/L, ৯০–২০০ এর মতো হলে mg/dL।</p>
       <div class="field"><label for="ctx">কখন মেপেছেন</label>
         <select id="ctx" name="ctx">${Object.entries(SUGAR_CTX).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>`
+    : type === "height" ? `<div class="field"><label for="cm">উচ্চতা বা দৈর্ঘ্য (সেমি) *</label><input type="number" id="cm" name="heightCm" step="0.1" inputmode="decimal" min="20" max="220" required></div>`
     : `<div class="field"><label for="kg">ওজন (কেজি) *</label><input type="number" id="kg" name="weightKg" step="0.1" inputmode="decimal" min="0.5" max="300" required></div>`;
   $app.innerHTML = `
     <div class="topbar">
@@ -532,6 +545,9 @@ async function viewRecForm(id, typeIn) {
       const [lo, hi] = r.unit === "mgdl" ? [20, 1000] : [1.1, 55];
       if (!(r.value >= lo && r.value <= hi)) { err.textContent = `সুগারের সংখ্যা ঠিক মনে হচ্ছে না (${UNIT_LABEL[r.unit]} এককে ${bn(lo)}–${bn(hi)})। এককটি দেখুন।`; return; }
       try { localStorage.setItem("sn_sugar_unit", r.unit); } catch (er) {}
+    } else if (type === "height") {
+      r.heightCm = Number(f.get("heightCm"));
+      if (!(r.heightCm >= 20 && r.heightCm <= 220)) { err.textContent = "উচ্চতা ঠিক মনে হচ্ছে না।"; return; }
     } else {
       r.weightKg = Number(f.get("weightKg"));
       if (!(r.weightKg >= 0.5 && r.weightKg <= 300)) { err.textContent = "ওজন ঠিক মনে হচ্ছে না।"; return; }
@@ -546,6 +562,128 @@ async function viewRecForm(id, typeIn) {
       err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
     }
   };
+}
+
+// ---------- শিশুর টিকা ----------
+const VAX_CHIP = { given: "ok", overdue: "", soon: "warn", later: "soft" };
+const VAX_TEXT = { overdue: "দেরি হয়েছে", soon: "শিগগির", later: "আসছে" };
+function nextVaxCard(m, rows) {
+  const n = nextVax(rows);
+  const text = n ? `${esc(n.name)} · ${dateBn(n.due)}${n.status === "overdue" ? " (দেরি হয়েছে)" : ""}` : "সব টিকা দেওয়া হয়েছে ✔";
+  return `<div class="card"><h3 class="sec">💉 পরের টিকা</h3><div class="rec-val">${text}</div>
+    <button class="link-btn" data-go="#vax-${esc(m.id)}">টিকার তালিকা দেখুন →</button>
+    <button class="link-btn" data-go="#care-${esc(m.id)}">বয়স অনুযায়ী খাবার ও যত্ন →</button></div>`;
+}
+
+async function viewVax(id) {
+  const m = await store.getMember(id);
+  if (!m) return go("#members");
+  const rows = buildVaxList(m.dob, await store.listVaccines(id), todayISO());
+  const n = nextVax(rows);
+  const late = rows.filter((x) => x.status === "overdue");
+  const groups = [...WHEN_ORDER, "অন্যান্য"].map((w) => ({ w, items: rows.filter((x) => x.when === w) })).filter((g) => g.items.length);
+  const row = (x) => `<div class="vax">
+      <div class="vax-main">
+        <div class="med-name">${esc(x.name)}</div>
+        ${x.dis ? `<div class="sub">${esc(x.dis)}</div>` : ""}
+        <div class="sub">${x.status === "given" ? `দেওয়া হয়েছে ${dateBn(x.date)}${x.approx ? " (আনুমানিক)" : ""}` : x.due ? `নির্ধারিত ${dateBn(x.due)}` : ""}</div>
+      </div>
+      <div class="vax-side">
+        ${x.status === "given"
+          ? `<span class="chip ok">✔</span><button class="link-btn" data-act="undo-vax" data-mem="${esc(id)}" data-id="${esc(x.key)}">ভুল? মুছুন</button>`
+          : `<span class="chip ${VAX_CHIP[x.status]}">${VAX_TEXT[x.status]}</span><button class="btn ghost" data-go="#givevax-${esc(id)}.${esc(x.key)}">দিয়েছি</button>`}
+      </div>
+    </div>`;
+  $app.innerHTML = `
+    ${profileTop(m, "vax")}
+    ${demoBanner()}
+    <div class="card">
+      <div class="sub">পরের টিকা</div>
+      <div class="rec-val">${n ? `${esc(n.name)} · ${dateBn(n.due)}` : "সব টিকা দেওয়া হয়েছে ✔"}</div>
+      ${late.length ? `<div class="sub" style="color:var(--red)">${bn(late.length)}টি টিকার নির্ধারিত সময় পেরিয়ে গেছে। টিকা-কার্ড মিলিয়ে নিন।</div>` : ""}
+    </div>
+    ${groups.map((g) => `<h3 class="sec">${esc(g.w)}</h3><div class="card">${g.items.map(row).join("")}</div>`).join("")}
+    <button class="btn peach block add-btn" data-go="#addvax-${esc(id)}">➕ অন্য টিকা যোগ করুন</button>
+    ${late.length ? `<button class="btn ghost block" data-act="vax-all" data-mem="${esc(id)}">কার্ডে সব নির্ধারিত টিকা দেওয়া আছে, সব চিহ্নিত করুন</button>` : ""}
+    <p class="note-text">এই সূচি বাংলাদেশের সরকারি টিকাদান কর্মসূচির (ইপিআই) সাধারণ সূচি অনুযায়ী (প্রথম আলো, ৩১ মার্চ ২০২৬, এবং Gavi, UNICEF-এর তথ্য মিলিয়ে)। সূচি বদলাতে পারে। সরকারি টিকা-কার্ড ও স্বাস্থ্যকর্মীর কথাই চূড়ান্ত। রোটা ও এইচপিভি এখানে ধরা হয়নি, দরকার হলে “অন্য টিকা” হিসেবে যোগ করুন।</p>`;
+}
+
+async function viewGiveVax(memberId, key) {
+  const m = await store.getMember(memberId);
+  if (!m) return go("#members");
+  const rows = buildVaxList(m.dob, await store.listVaccines(memberId), todayISO());
+  const x = rows.find((r) => r.key === key);
+  if (!x) return go("#vax-" + memberId);
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
+      <h2>টিকা দেওয়া হয়েছে</h2>
+    </div>
+    <p class="note-text" style="margin-top:0">${esc(m.name)} · ${esc(x.name)}</p>
+    <form id="gvf">
+      <div class="field"><label for="gd">কবে দেওয়া হয়েছে</label><input type="date" id="gd" name="date" value="${todayISO()}" min="${esc(m.dob)}" max="${todayISO()}"></div>
+      <div class="err" id="gerr"></div>
+      <button class="btn block" type="submit">সেভ করুন</button>
+    </form>`;
+  document.getElementById("gvf").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(document.getElementById("gvf"));
+    const date = f.get("date") || todayISO();
+    try {
+      await store.setVaccine(memberId, key, { date, approx: false });
+      toast("সেভ হয়েছে ✔");
+      go("#vax-" + memberId);
+    } catch (er) { console.error(er); document.getElementById("gerr").textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+  };
+}
+
+async function viewAddVax(memberId) {
+  const m = await store.getMember(memberId);
+  if (!m) return go("#members");
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
+      <h2>অন্য টিকা যোগ</h2>
+    </div>
+    <p class="note-text" style="margin-top:0">${esc(m.name)}-এর জন্য (যেমন রোটা, এইচপিভি, ডাক্তারের দেওয়া অন্য কোনো টিকা)</p>
+    <form id="avf">
+      <div class="field"><label for="an">টিকার নাম *</label><input type="text" id="an" name="name" required></div>
+      <div class="two">
+        <div class="field"><label for="ad">নির্ধারিত তারিখ</label><input type="date" id="ad" name="due"></div>
+        <div class="field"><label for="ag">দেওয়া হয়ে থাকলে</label><input type="date" id="ag" name="date" max="${todayISO()}"></div>
+      </div>
+      <div class="err" id="aerr"></div>
+      <button class="btn block" type="submit">সেভ করুন</button>
+    </form>`;
+  document.getElementById("avf").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(document.getElementById("avf"));
+    const name = String(f.get("name") || "").trim();
+    if (!name) { document.getElementById("aerr").textContent = "টিকার নাম দিতে হবে।"; return; }
+    try {
+      await store.setVaccine(memberId, "x" + Date.now(), { custom: true, name, due: f.get("due") || "", date: f.get("date") || "" });
+      toast("সেভ হয়েছে ✔");
+      go("#vax-" + memberId);
+    } catch (er) { console.error(er); document.getElementById("aerr").textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+  };
+}
+
+// ---------- বয়স অনুযায়ী খাবার ও যত্ন ----------
+async function viewCare(id) {
+  const m = await store.getMember(id);
+  if (!m) return go("#members");
+  const a = ageParts(m.dob);
+  const c = careFor(a ? a.total : 0);
+  const ul = (arr) => `<ul class="care">${arr.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
+  $app.innerHTML = `
+    ${profileTop(m, "care")}
+    <div class="card"><div class="sub">এখন বয়স</div><div class="rec-big" style="font-size:1.5rem">${ageText(m.dob)}</div><span class="chip soft">${esc(c.title)}</span></div>
+    <div class="card"><h3 class="sec">🍚 খাবার</h3>${ul(c.feeding)}</div>
+    <div class="card"><h3 class="sec">💡 যত্ন ও পরামর্শ</h3>${ul(c.tips)}</div>
+    <details class="old"><summary>অন্য বয়সের নির্দেশনা দেখুন</summary>
+      ${CARE.filter((x) => x.key !== c.key).map((x) => `<div class="card"><h3 class="sec">${esc(x.title)}</h3>${ul(x.feeding)}</div>`).join("")}
+    </details>
+    <p class="note-text">খাবারের নির্দেশ WHO-র শিশুর খাবারের সাধারণ নির্দেশনা অনুযায়ী (ছয় মাস পর্যন্ত শুধু বুকের দুধ, তারপর বুকের দুধের সাথে ঘরের খাবার)। প্রতিটি শিশু আলাদা, তাই শিশুরোগ বিশেষজ্ঞ বা স্বাস্থ্যকর্মীর পরামর্শই আগে।</p>`;
 }
 
 // ---------- চিকিৎসা: ডাক্তার দেখানোর ইতিহাস ----------
@@ -893,6 +1031,24 @@ document.addEventListener("click", async (e) => {
       await store.deleteReading(t.dataset.mem, t.dataset.id);
       await syncLatest(t.dataset.mem, t.dataset.type);
       toast("মুছে ফেলা হয়েছে"); render();
+    }
+    return;
+  }
+  if (act === "undo-vax") {
+    if (confirm("এই টিকার “দেওয়া হয়েছে” তথ্য মুছবেন?")) {
+      const cur = (await store.listVaccines(t.dataset.mem)).find((x) => x.id === t.dataset.id);
+      if (cur && cur.custom) await store.setVaccine(t.dataset.mem, t.dataset.id, { date: "" });
+      else await store.deleteVaccine(t.dataset.mem, t.dataset.id);
+      toast("মুছে ফেলা হয়েছে"); render();
+    }
+    return;
+  }
+  if (act === "vax-all") {
+    if (confirm("টিকা-কার্ডে সময় পেরোনো সব টিকা দেওয়া আছে বলে চিহ্নিত হবে (তারিখ আনুমানিক)। ঠিক আছে?")) {
+      const mm = await store.getMember(t.dataset.mem);
+      const rows = buildVaxList(mm.dob, await store.listVaccines(t.dataset.mem), todayISO());
+      for (const x of rows.filter((r) => r.status === "overdue" && !r.custom)) await store.setVaccine(t.dataset.mem, x.key, { date: x.due, approx: true });
+      toast("চিহ্নিত হয়েছে"); render();
     }
     return;
   }

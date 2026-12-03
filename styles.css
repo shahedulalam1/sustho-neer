@@ -228,3 +228,13 @@ details.old summary { cursor: pointer; padding: 10px 2px; font-weight: 600; colo
 .prev { position: relative; width: 96px; text-align: center; font-size: 0.8rem; color: var(--muted); }
 .prev img { width: 96px; height: 96px; object-fit: cover; border-radius: 12px; display: block; }
 .prev .icon-btn { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; font-size: 0.9rem; border-radius: 10px; }
+
+/* ---------- টিকা ও যত্ন ---------- */
+.vax { display: flex; gap: 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.vax:last-child { border-bottom: 0; }
+.vax-main { flex: 1; min-width: 0; }
+.vax-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.vax-side .btn { min-height: 42px; padding: 8px 14px; font-size: 0.95rem; }
+.vax-side .link-btn { font-size: 0.8rem; padding: 0; }
+ul.care { margin: 6px 0 0; padding-left: 1.2rem; }
+ul.care li { margin-bottom: 8px; }
