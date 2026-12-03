@@ -238,3 +238,7 @@ details.old summary { cursor: pointer; padding: 10px 2px; font-weight: 600; colo
 .vax-side .link-btn { font-size: 0.8rem; padding: 0; }
 ul.care { margin: 6px 0 0; padding-left: 1.2rem; }
 ul.care li { margin-bottom: 8px; }
+
+/* ---------- গর্ভাবস্থা ---------- */
+.bar { height: 12px; background: var(--brand-soft); border-radius: 999px; margin: 12px 0; overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--brand); border-radius: 999px; }

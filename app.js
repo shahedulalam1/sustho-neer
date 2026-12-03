@@ -1,5 +1,6 @@
 import * as store from "./store.js";
 import { SLOTS, MEALS, timeText, remainingDays, todayISO, buildIcs } from "./reminders.js";
+import { eddFromLmp, lmpFromEdd, progress, ancRows, DANGER, DANGER_NOTE, BASICS } from "./pregnancy.js";
 import { SCHEDULE, WHEN_ORDER, buildVaxList, nextVax, careFor, CARE } from "./childcare.js";
 import { UNIT_LABEL, SUGAR_CTX, bpStatus, sugarStatus, sortAsc, readingText, readingStatus, chartSvg } from "./health.js";
 
@@ -94,6 +95,8 @@ async function render() {
     if (page === "addmed") return await viewMedForm(id, "");
     if (page === "records") { const [rid, type] = id.split("."); return await viewRecords(rid, type); }
     if (page === "addrec") { const [rid, type] = id.split("."); return await viewRecForm(rid, type); }
+    if (page === "preg") return await viewPreg(id, false);
+    if (page === "editpreg") return await viewPreg(id, true);
     if (page === "vax") return await viewVax(id);
     if (page === "givevax") { const [mid, key] = id.split("."); return await viewGiveVax(mid, key); }
     if (page === "addvax") return await viewAddVax(id);
@@ -216,6 +219,7 @@ function profileTop(m, active) {
       ${tab("records", "রেকর্ড", `#records-${esc(m.id)}.${child ? "weight" : "bp"}`)}
       ${child ? tab("vax", "টিকা", `#vax-${esc(m.id)}`) : ""}
       ${child ? tab("care", "যত্ন", `#care-${esc(m.id)}`) : ""}
+      ${!child && m.gender === "নারী" ? tab("preg", "গর্ভাবস্থা", `#preg-${esc(m.id)}`) : ""}
       ${tab("visits", "চিকিৎসা", `#visits-${esc(m.id)}`)}
     </div>`;
 }
@@ -272,6 +276,7 @@ async function viewProfile(id) {
       </div>
     </div>`}
 
+    ${m.pregnancy && m.pregnancy.edd ? pregCard(m) : ""}
     <div class="card">
       <h3 class="sec">💊 চলমান ওষুধ</h3>
       ${meds.length
@@ -562,6 +567,84 @@ async function viewRecForm(id, typeIn) {
       err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
     }
   };
+}
+
+// ---------- গর্ভাবস্থা ----------
+function pregCard(m) {
+  const p = progress(m.pregnancy.edd, todayISO());
+  return `<div class="card"><h3 class="sec">🤰 গর্ভাবস্থা</h3>
+    <div class="rec-val">${bn(p.weeks)} সপ্তাহ ${bn(p.rem)} দিন · ${bn(p.trimester)}য় ত্রৈমাসিক</div>
+    <div class="sub">প্রসবের সম্ভাব্য তারিখ ${dateBn(m.pregnancy.edd)}</div>
+    <button class="link-btn" data-go="#preg-${esc(m.id)}">বিস্তারিত দেখুন →</button></div>`;
+}
+
+async function viewPreg(id, editing) {
+  const m = await store.getMember(id);
+  if (!m) return go("#members");
+  const pg = m.pregnancy && m.pregnancy.edd ? m.pregnancy : null;
+  const today = todayISO();
+  if (!pg || editing) {
+    $app.innerHTML = `
+      ${profileTop(m, "preg")}
+      <form id="pgf" class="card">
+        <h3 class="sec">${pg ? "তারিখ বদলান" : "গর্ভাবস্থা শুরু করুন"}</h3>
+        <div class="field"><label for="plmp">শেষ মাসিকের প্রথম দিন</label><input type="date" id="plmp" name="lmp" value="${pg ? esc(lmpFromEdd(pg.edd)) : ""}" max="${today}"></div>
+        <div class="field"><label for="pedd">অথবা ডাক্তারের দেওয়া প্রসবের সম্ভাব্য তারিখ <span class="hint">(থাকলে এটাই ধরা হবে)</span></label><input type="date" id="pedd" name="edd" value="${pg ? esc(pg.edd) : ""}"></div>
+        <div class="err" id="perr"></div>
+        <button class="btn block" type="submit">সেভ করুন</button>
+      </form>
+      <p class="note-text">শেষ মাসিকের তারিখ থেকে ২৮০ দিন (৪০ সপ্তাহ) ধরে সম্ভাব্য তারিখ হিসাব হয়। আলট্রাসাউন্ডে ডাক্তার অন্য তারিখ দিলে সেটাই দিন।</p>`;
+    document.getElementById("pgf").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = new FormData(document.getElementById("pgf"));
+      const err = document.getElementById("perr");
+      let edd = f.get("edd");
+      const lmp = f.get("lmp");
+      if (!edd && !lmp) { err.textContent = "একটি তারিখ দিন।"; return; }
+      if (!edd) edd = eddFromLmp(lmp);
+      const p = progress(edd, today);
+      if (p.days < 0 || p.days > 301) { err.textContent = "তারিখটি ঠিক মনে হচ্ছে না (বর্তমান গর্ভাবস্থার জন্য ০–৪৩ সপ্তাহের মধ্যে হতে হবে)।"; return; }
+      try {
+        await store.saveMember({ id, pregnancy: { edd, done: pg ? pg.done || [] : [] } });
+        toast("সেভ হয়েছে ✔");
+        go("#preg-" + id);
+      } catch (er) { console.error(er); err.textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+    };
+    return;
+  }
+  const p = progress(pg.edd, today);
+  const rows = ancRows(pg.edd, pg.done, today);
+  const CH = { done: "ok", late: "", soon: "warn", later: "soft" };
+  const TX = { done: "✔ হয়েছে", late: "সময় পেরিয়েছে", soon: "শিগগির", later: "আসছে" };
+  $app.innerHTML = `
+    ${profileTop(m, "preg")}
+    ${demoBanner()}
+    <div class="card">
+      <div class="sub">এখন</div>
+      <div class="rec-big">${bn(p.weeks)} সপ্তাহ ${bn(p.rem)} দিন</div>
+      <span class="chip soft">${bn(p.trimester)}য় ত্রৈমাসিক</span>
+      <div class="bar" role="img" aria-label="${bn(p.pct)} শতাংশ"><span style="width:${p.pct}%"></span></div>
+      <div class="sub">প্রসবের সম্ভাব্য তারিখ <b>${dateBn(pg.edd)}</b> · ${p.left >= 0 ? `আর ${bn(p.left)} দিন` : `${bn(-p.left)} দিন পেরিয়েছে, ডাক্তারকে জানান`}</div>
+      <button class="link-btn" data-go="#editpreg-${esc(id)}">তারিখ বদলান</button>
+    </div>
+    <div class="card" style="border:2px solid var(--red);background:var(--red-soft)">
+      <h3 class="sec" style="color:var(--red)">🚨 এই লক্ষণ দেখলেই ডাক্তারের কাছে</h3>
+      <ul class="care">${DANGER.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+      <p class="note-text" style="margin-bottom:0">${esc(DANGER_NOTE)}</p>
+    </div>
+    <h3 class="sec">প্রসবপূর্ব সেবার সাক্ষাৎ</h3>
+    <div class="card">
+      ${rows.map((r) => `<div class="vax">
+        <div class="vax-main"><div class="med-name">${esc(r.label)}</div><div class="sub">${r.week === 12 ? "সম্ভাব্য সময়সীমা " : ""}${dateBn(r.due)}</div></div>
+        <div class="vax-side"><span class="chip ${CH[r.status]}">${TX[r.status]}</span>
+          <button class="btn ghost" data-act="anc-toggle" data-mem="${esc(id)}" data-id="${r.key}">${r.ok ? "বাতিল" : "হয়েছে"}</button></div>
+      </div>`).join("")}
+      <p class="note-text">WHO কমপক্ষে ৮ বার সাক্ষাৎ করতে বলে। বাংলাদেশে অন্তত ৪ বার মানসম্মত সেবা নেওয়ার কথা বলা হয়। ডাক্তার অন্য সময় দিলে তাঁর কথাই মানুন।</p>
+    </div>
+    <div class="card"><h3 class="sec">ছোট কিন্তু জরুরি</h3><ul class="care">${BASICS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>
+    <button class="btn ghost block" data-go="#addvisit-${esc(id)}" style="margin-bottom:12px">🩺 ডাক্তার দেখানো লিখে রাখুন</button>
+    <button class="btn danger block" data-act="preg-end" data-mem="${esc(id)}">প্রসব হয়েছে বা গর্ভাবস্থা শেষ</button>
+    <p class="note-text">এটি সাধারণ তথ্য, ডাক্তারের পরামর্শের বিকল্প নয়।</p>`;
 }
 
 // ---------- শিশুর টিকা ----------
@@ -1031,6 +1114,20 @@ document.addEventListener("click", async (e) => {
       await store.deleteReading(t.dataset.mem, t.dataset.id);
       await syncLatest(t.dataset.mem, t.dataset.type);
       toast("মুছে ফেলা হয়েছে"); render();
+    }
+    return;
+  }
+  if (act === "anc-toggle") {
+    const mm = await store.getMember(t.dataset.mem);
+    const done = new Set((mm.pregnancy && mm.pregnancy.done) || []);
+    if (done.has(t.dataset.id)) done.delete(t.dataset.id); else done.add(t.dataset.id);
+    await store.saveMember({ id: mm.id, pregnancy: { ...mm.pregnancy, done: [...done] } });
+    return render();
+  }
+  if (act === "preg-end") {
+    if (confirm("গর্ভাবস্থার তথ্য মুছে ফেলবেন? সাক্ষাতের টিক চিহ্নও যাবে।")) {
+      await store.saveMember({ id: t.dataset.mem, pregnancy: null });
+      toast("গর্ভাবস্থা শেষ করা হয়েছে। নতুন শিশুর জন্য “নতুন সদস্য” যোগ করুন"); go("#member-" + t.dataset.mem);
     }
     return;
   }
