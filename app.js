@@ -40,11 +40,12 @@ function ageText(dob) {
 }
 const isChild = (dob) => { const a = ageParts(dob); return !!a && a.years < 18; };
 
+const MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
 function dateBn(iso) {
   if (!iso) return "";
   const d = new Date(iso);
   if (isNaN(d)) return "";
-  const months = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
+  const months = MONTHS;
   return `${bn(d.getDate())} ${months[d.getMonth()]} ${bn(d.getFullYear())}`;
 }
 
@@ -969,6 +970,8 @@ function viewForm(m) {
   const editing = !!m;
   m = m || { name: "", dob: "", gender: "", bloodGroup: "", weightKg: "", bp: "unknown", diabetes: "unknown", allergies: "", pastIllness: "", photo: "", lastBP: null, lastSugar: null };
   let photo = m.photo || "";
+  const nowY = new Date().getFullYear();
+  const dobP = (() => { const p = String(m.dob || "").split("-").map(Number); return p.length === 3 && p[0] ? { y: p[0], m: p[1], d: p[2] } : {}; })();
   const opt = (v, cur, label) => `<option value="${esc(v)}" ${cur === v ? "selected" : ""}>${esc(label ?? v)}</option>`;
   $app.innerHTML = `
     <div class="topbar">
@@ -982,11 +985,17 @@ function viewForm(m) {
       </div>
 
       <div class="field"><label>নাম *</label><input type="text" name="name" value="${esc(m.name)}" required></div>
-      <div class="two">
-        <div class="field"><label>জন্মতারিখ *</label><input type="date" name="dob" value="${esc(m.dob)}" required max="${new Date().toISOString().slice(0, 10)}"></div>
-        <div class="field"><label>লিঙ্গ</label>
-          <select name="gender">${opt("", m.gender || "", "বেছে নিন")}${opt("পুরুষ", m.gender)}${opt("নারী", m.gender)}</select></div>
+      <div class="field"><label>জন্মতারিখ * <span class="hint">(দিন, মাস, বছর আলাদা করে বেছে নিন)</span></label>
+        <div class="dob3">
+          <select id="dd" aria-label="দিন"><option value="">দিন</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${dobP.d === i + 1 ? "selected" : ""}>${bn(i + 1)}</option>`).join("")}</select>
+          <select id="dm" aria-label="মাস"><option value="">মাস</option>${MONTHS.map((n, i) => `<option value="${i + 1}" ${dobP.m === i + 1 ? "selected" : ""}>${n}</option>`).join("")}</select>
+          <select id="dy" aria-label="বছর"><option value="">বছর</option>${Array.from({ length: 111 }, (_, i) => nowY - i).map((y) => `<option value="${y}" ${dobP.y === y ? "selected" : ""}>${bn(y)}</option>`).join("")}</select>
+        </div>
+        <input type="hidden" name="dob" value="${esc(m.dob)}">
+        <div class="hint" id="agehint" style="margin-top:6px"></div>
       </div>
+      <div class="field"><label>লিঙ্গ</label>
+        <select name="gender">${opt("", m.gender || "", "বেছে নিন")}${opt("পুরুষ", m.gender)}${opt("নারী", m.gender)}</select></div>
       <div class="two">
         <div class="field"><label>রক্তের গ্রুপ</label>
           <select name="bloodGroup">${opt("unknown", m.bloodGroup || "unknown", "জানা নেই")}${BLOODS.map((b) => opt(b, m.bloodGroup)).join("")}</select></div>
@@ -1023,7 +1032,23 @@ function viewForm(m) {
     const dob = form.elements.dob.value;
     document.getElementById("adult").classList.toggle("hidden", !!dob && isChild(dob));
   };
-  form.elements.dob.addEventListener("input", syncAdult);
+  const dobEl = form.elements.dob;
+  const readDob = () => {
+    const d = Number(document.getElementById("dd").value), mo = Number(document.getElementById("dm").value), y = Number(document.getElementById("dy").value);
+    let v = "";
+    if (d && mo && y) {
+      const t = new Date(y, mo - 1, d);
+      if (t.getFullYear() === y && t.getMonth() === mo - 1 && t.getDate() === d && t <= new Date()) {
+        v = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      }
+    }
+    dobEl.value = v;
+    const hint = document.getElementById("agehint");
+    hint.textContent = v ? `বয়স: ${ageText(v)}` : (d && mo && y ? "এই তারিখটি ঠিক নয়, আবার দেখুন।" : "");
+    syncAdult();
+  };
+  for (const k of ["dd", "dm", "dy"]) document.getElementById(k).onchange = readDob;
+  if (m.dob) document.getElementById("agehint").textContent = `বয়স: ${ageText(m.dob)}`;
   syncAdult();
 
   form.elements.name.addEventListener("input", () => {

@@ -242,3 +242,5 @@ ul.care li { margin-bottom: 8px; }
 /* ---------- গর্ভাবস্থা ---------- */
 .bar { height: 12px; background: var(--brand-soft); border-radius: 999px; margin: 12px 0; overflow: hidden; }
 .bar span { display: block; height: 100%; background: var(--brand); border-radius: 999px; }
+
+.dob3 { display: grid; grid-template-columns: 0.8fr 1.3fr 1fr; gap: 8px; }
