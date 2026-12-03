@@ -57,7 +57,7 @@ button { cursor: pointer; }
   text-align: center; gap: 18px; padding: 32px 4px;
   background: radial-gradient(120% 60% at 50% 0%, var(--brand-soft), transparent 70%);
 }
-.logo { width: 96px; height: 96px; border-radius: 28px; box-shadow: var(--shadow); }
+.logo { width: 96px; height: 96px; border-radius: 22px; box-shadow: var(--shadow); }
 .welcome h1 { font-size: 2.1rem; color: var(--brand-dark); }
 .welcome p { margin: 0; color: var(--muted); font-size: 1.05rem; max-width: 22rem; }
 .avatars { display: flex; justify-content: center; margin: 6px 0 4px; }

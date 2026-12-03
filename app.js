@@ -127,7 +127,7 @@ function demoBanner() {
 function viewLogin() {
   $app.innerHTML = `
     <div class="welcome">
-      <img class="logo" src="icon.svg" alt="">
+      <img class="logo" src="icon-192.png" alt="">
       <h1>সুস্থ নীড়</h1>
       <p>শুধু পরিবারের জন্য। নিজের Google অ্যাকাউন্ট দিয়ে প্রবেশ করুন।</p>
       <button class="btn big google" id="gbtn">Google দিয়ে প্রবেশ করুন</button>
@@ -146,7 +146,7 @@ async function viewWelcome() {
   const faces = members.slice(0, 5).map((m) => avatar(m)).join("");
   $app.innerHTML = `
     <div class="welcome">
-      <img class="logo" src="icon.svg" alt="">
+      <img class="logo" src="icon-192.png" alt="">
       <h1>সুস্থ নীড়-এ স্বাগতম</h1>
       <p>পরিবারের সবার সুস্থতার তথ্য, এক জায়গায়, যত্নে।</p>
       ${faces ? `<div class="avatars">${faces}</div>` : ""}
