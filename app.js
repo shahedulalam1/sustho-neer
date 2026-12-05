@@ -2,6 +2,7 @@ import * as store from "./store.js";
 import { SLOTS, MEALS, timeText, remainingDays, todayISO, buildIcs } from "./reminders.js";
 import { eddFromLmp, lmpFromEdd, progress, ancRows, DANGER, DANGER_NOTE, BASICS } from "./pregnancy.js";
 import { visitTotal, visitFee, visitMed, visitTest, PERIODS, inPeriod, money, summarize, normName, similarGroups } from "./costs.js";
+import { MAX_ZOOM, baseScale, clampOffset, cropRect } from "./crop.js";
 import { SCHEDULE, WHEN_ORDER, buildVaxList, nextVax, careFor, CARE } from "./childcare.js";
 import { UNIT_LABEL, SUGAR_CTX, bpStatus, sugarStatus, sortAsc, readingText, readingStatus, chartSvg } from "./health.js";
 
@@ -96,6 +97,76 @@ function resizePhoto(file, max = 256) {
       resolve(c.toDataURL("image/jpeg", 0.8));
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("ছবি খোলা যায়নি")); };
+    img.src = url;
+  });
+}
+
+// ছবি কেটে (ক্রপ করে) ছোট বর্গ ছবি বানানো: আঙুলে সরান, স্লাইডার বা দুই আঙুলে বড় করুন
+function cropPhoto(file, out = 256) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("ছবি খোলা যায়নি")); };
+    img.onload = () => {
+      const w = img.naturalWidth, h = img.naturalHeight;
+      const F = Math.min(320, Math.floor(Math.min(window.innerWidth, 400) - 40));
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      let zoom = 1, ox = 0, oy = 0;
+      const ov = document.createElement("div");
+      ov.className = "crop-ov";
+      ov.setAttribute("role", "dialog");
+      ov.setAttribute("aria-modal", "true");
+      ov.setAttribute("aria-label", "ছবি কেটে ঠিক করুন");
+      ov.innerHTML = `<div class="crop-box">
+        <h3>ছবি কেটে ঠিক করুন</h3>
+        <p class="sub">আঙুল দিয়ে ছবি সরান। নিচের স্লাইডার বা দুই আঙুলে বড় করে শুধু মুখটা বৃত্তের ভেতরে আনুন।</p>
+        <div class="crop-stage" style="width:${F}px;height:${F}px"><canvas width="${Math.round(F * dpr)}" height="${Math.round(F * dpr)}" style="width:${F}px;height:${F}px" aria-label="ছবির প্রিভিউ"></canvas><div class="crop-ring"></div></div>
+        <label class="crop-zoom">ছোট<input type="range" min="1" max="${MAX_ZOOM}" step="0.01" value="1" aria-label="ছবি বড় করুন">বড়</label>
+        <div class="crop-actions"><button type="button" class="btn ghost" data-c="cancel">বাতিল</button><button type="button" class="btn" data-c="ok">ঠিক আছে</button></div>
+      </div>`;
+      document.body.appendChild(ov);
+      const cv = ov.querySelector("canvas"), ctx = cv.getContext("2d");
+      const rng = ov.querySelector("input[type=range]");
+      const draw = () => {
+        ({ ox, oy } = clampOffset({ w, h, F, zoom }, ox, oy));
+        const r = cropRect({ w, h, F, zoom, ox, oy });
+        ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(img, r.sx, r.sy, r.size, r.size, 0, 0, cv.width, cv.height);
+      };
+      const setZoom = (z) => { zoom = Math.min(MAX_ZOOM, Math.max(1, z)); rng.value = zoom; draw(); };
+      const pts = new Map(); let pinch = 0;
+      cv.style.touchAction = "none";
+      cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; };
+      cv.onpointermove = (e) => {
+        if (!pts.has(e.pointerId)) return;
+        const prev = pts.get(e.pointerId);
+        pts.set(e.pointerId, [e.clientX, e.clientY]);
+        if (pts.size === 1) { ox += e.clientX - prev[0]; oy += e.clientY - prev[1]; draw(); }
+        else if (pts.size === 2) {
+          const [a, b] = [...pts.values()];
+          const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          if (pinch) setZoom(zoom * (d / pinch));
+          pinch = d;
+        }
+      };
+      const up = (e) => { pts.delete(e.pointerId); pinch = 0; };
+      cv.onpointerup = up; cv.onpointercancel = up;
+      cv.onwheel = (e) => { e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.08 : 0.92)); };
+      rng.oninput = () => setZoom(Number(rng.value));
+      const done = (val) => { document.removeEventListener("keydown", onKey); ov.remove(); URL.revokeObjectURL(url); resolve(val); };
+      const onKey = (e) => { if (e.key === "Escape") done(null); };
+      document.addEventListener("keydown", onKey);
+      ov.querySelector('[data-c="cancel"]').onclick = () => done(null);
+      ov.querySelector('[data-c="ok"]').onclick = () => {
+        const r = cropRect({ w, h, F, zoom, ox, oy });
+        const c = document.createElement("canvas");
+        c.width = c.height = out;
+        c.getContext("2d").drawImage(img, r.sx, r.sy, r.size, r.size, 0, 0, out, out);
+        done(c.toDataURL("image/jpeg", 0.85));
+      };
+      draw();
+      ov.querySelector('[data-c="ok"]').focus();
+    };
     img.src = url;
   });
 }
@@ -1243,9 +1314,13 @@ function viewForm(m) {
     const f = e.target.files[0];
     if (!f) return;
     try {
-      photo = await resizePhoto(f);
-      document.getElementById("pv").innerHTML = avatar({ name: form.elements.name.value || "?", photo });
+      const cropped = await cropPhoto(f);
+      if (cropped) {
+        photo = cropped;
+        document.getElementById("pv").innerHTML = avatar({ name: form.elements.name.value || "?", photo });
+      }
     } catch (err) { toast("ছবি নেওয়া যায়নি"); }
+    e.target.value = "";
   };
 
   form.onsubmit = async (e) => {

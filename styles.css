@@ -271,3 +271,16 @@ body.has-nav #toast { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
 .tipcard { text-align: left; width: 100%; max-width: 22rem; margin-top: 8px; }
 
 .vcol { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+
+/* ---------- ছবি ক্রপ ---------- */
+.crop-ov { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
+.crop-box { background: var(--card); color: var(--text); border-radius: 22px; padding: 18px; width: 100%; max-width: 400px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.crop-box h3 { margin: 0; font-size: 1.2rem; }
+.crop-box .sub { margin: 0; text-align: center; }
+.crop-stage { position: relative; border-radius: 16px; overflow: hidden; background: #000; }
+.crop-stage canvas { display: block; cursor: grab; }
+.crop-ring { position: absolute; inset: 0; pointer-events: none; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0,0,0,.55); border: 2px solid #fff; }
+.crop-zoom { display: flex; align-items: center; gap: 10px; width: 100%; font-size: .9rem; color: var(--muted); }
+.crop-zoom input { flex: 1; min-width: 0; }
+.crop-actions { display: flex; gap: 10px; width: 100%; }
+.crop-actions .btn { flex: 1; margin: 0; }
