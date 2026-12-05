@@ -52,6 +52,7 @@ function dateBn(iso) {
   return `${bn(d.getDate())} ${months[d.getMonth()]} ${bn(d.getFullYear())}`;
 }
 
+const monthYear = (iso) => { const m = /^(\d{4})-(\d{2})/.exec(String(iso)); return m ? `${MONTHS[Number(m[2]) - 1]} ${bn(m[1])}` : ""; };
 const WEEKDAYS = ["রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার"];
 function todayText(d = new Date()) {
   return `${WEEKDAYS[d.getDay()]}, ${bn(d.getDate())} ${MONTHS[d.getMonth()]} ${bn(d.getFullYear())}`;
@@ -787,19 +788,20 @@ async function viewPreg(id, editing) {
     ${profileTop(m, "preg")}
     ${demoBanner()}
     <div class="card">${main}</div>
-    <h3 class="sec">মাসিকের তারিখ${pi.datesEstimated ? ` <span class="chip soft">আনুমানিক</span>` : ""}</h3>
+    <h3 class="sec">গর্ভধারণের আগের মাসিকের তথ্য${pi.datesEstimated ? ` <span class="chip soft">আনুমানিক</span>` : ""}</h3>
     <div class="grid2">
       <div class="stat"><div class="lbl">শেষ মাসিকের প্রথম দিন (LMP)</div>${pi.lmpEntered
-        ? `<div class="val sm">${dateBn(pi.lmp)}</div><div class="meta">আপনার দেওয়া</div>`
+        ? `<div class="val sm">${dateBn(pi.lmp)}</div><div class="meta">আপনার দেওয়া · এখান থেকেই দিন গোনা</div>`
         : `<div class="val sm">জানা নেই</div><div class="meta">দেওয়া হয়নি</div>`}</div>
-      <div class="stat"><div class="lbl">মাসিক চক্র</div>${pi.lmpEntered
+      <div class="stat"><div class="lbl">আগের মাসিক চক্র</div>${pi.lmpEntered
         ? `<div class="val sm">${bn(pi.cycle)} দিন</div><div class="meta">${pi.cycleAssumed ? "ধরে নেওয়া হয়েছে, আপনার দেওয়া নয়" : pi.rounded ? `আপনার দেওয়া · তারিখের হিসাবে ${bn(pi.cycleUsed)} দিন ধরা` : "আপনার দেওয়া"}</div>`
         : `<div class="val sm">জানা নেই</div>`}</div>
-      <div class="stat"><div class="lbl">পরবর্তী মাসিকের সম্ভাব্য তারিখ</div>${pi.expected ? `<div class="val sm">${dateBn(pi.expected)}</div>` : `<div class="val sm">পাওয়া যায়নি</div>`}</div>
-      <div class="stat"><div class="lbl">মাসিক বন্ধের প্রথম দিন</div>${pi.missed ? `<div class="val sm">${dateBn(pi.missed)}</div>` : `<div class="val sm">পাওয়া যায়নি</div>`}</div>
+      <div class="stat" style="grid-column:1 / -1"><div class="lbl">মাসিক বন্ধের প্রথম দিন</div>${pi.missed
+        ? `<div class="val sm">${dateBn(pi.missed)}</div><div class="meta">আসার কথা ছিল ${dateBn(pi.expected)}, গর্ভধারণের কারণে আসেনি</div>`
+        : `<div class="val sm">পাওয়া যায়নি</div>`}</div>
     </div>
     ${pi.lmpEntered
-      ? `<p class="note-text">${pi.datesEstimated ? "চক্র ধরে নেওয়া, অনিয়মিত বা গড় হওয়ায় এই দুই তারিখ আনুমানিক। " : ""}মাসিক বন্ধের তারিখ গর্ভাবস্থার প্রমাণ নয়, ডাক্তারের পরীক্ষাই নির্ভরযোগ্য।</p>`
+      ? `<p class="note-text">${pi.datesEstimated ? "চক্র ধরে নেওয়া, অনিয়মিত বা গড় হওয়ায় মাসিক বন্ধের তারিখ আনুমানিক। " : ""}গর্ভাবস্থায় মাসিক হয় না। এই তারিখগুলো শুধু হিসাবের জন্য, ডাক্তারকে জানাতে কাজে লাগে।</p>`
       : `<p class="note-text">শুধু প্রসবের সম্ভাব্য তারিখ দেওয়া আছে, আসল শেষ মাসিকের তারিখ নেই। তাই সপ্তাহ-দিন ঐ তারিখ থেকে ২৮০ দিন পিছিয়ে আনুমানিক শুরু (${dateBn(pi.base)}) ধরে হিসাব করা, এটি আপনার মাসিকের তারিখ নয়। আসল তারিখ জানা থাকলে “তারিখ বদলান” থেকে দিন।</p>`}
     <div class="card" style="margin-top:12px">
       <div class="sub">সম্ভাব্য প্রসবের তারিখ</div>
@@ -809,6 +811,13 @@ async function viewPreg(id, editing) {
       ${pi.irregular ? `<div class="hint" style="color:var(--red)">মাসিক অনিয়মিত হলে শেষ মাসিক থেকে হিসাব করা তারিখ কম নির্ভরযোগ্য। আলট্রাসাউন্ডে ডাক্তারের দেওয়া তারিখ নিন।</div>` : ""}
       <div class="hint">গর্ভকালীন মাস হিসাব: ৪০ সপ্তাহকে ৯ সমান ভাগে ভাগ (প্রতি মাস প্রায় ৩১ দিন), ক্যালেন্ডারের মাস নয়।</div>
       <button class="link-btn" data-go="#editpreg-${esc(id)}">তারিখ বদলান</button>
+    </div>
+    <div class="card">
+      <h3 class="sec">🌙 প্রসবের পর মাসিক</h3>
+      <div class="sub">গর্ভধারণ নিশ্চিত হওয়ায় পরের মাসিক প্রসবের পরেই হবে। প্রসবের সম্ভাব্য তারিখ (${dateBn(pi.edd)}) ধরে আনুমানিক হিসাব:</div>
+      <div class="row"><span class="k">বুকের দুধ না খাওয়ালে<br><span class="hint">প্রথম ডিম্বস্ফুটন (এর কাছাকাছি মাসিক)</span></span><span class="v">${monthYear(pi.after.noFeed[0])} – ${monthYear(pi.after.noFeed[1])}</span></div>
+      <div class="row"><span class="k">বুকের দুধ খাওয়ালে<br><span class="hint">প্রথম মাসিক</span></span><span class="v">${monthYear(pi.after.feed[0])} – ${monthYear(pi.after.feed[1])}</span></div>
+      <p class="note-text" style="margin-bottom:0">এটি গবেষণার গড় থেকে করা মোটামুটি আন্দাজ, প্রত্যেকের ক্ষেত্রে আলাদা হয়। বুকের দুধ খাওয়ালেও আবার গর্ভধারণ হতে পারে, তাই জন্মনিয়ন্ত্রণ নিয়ে ডাক্তারের সঙ্গে কথা বলুন। প্রসব আগে-পরে হলে এই সময়ও সরবে।</p>
     </div>
     <div class="card" style="border:2px solid var(--red);background:var(--red-soft)">
       <h3 class="sec" style="color:var(--red)">🚨 এই লক্ষণ দেখলেই ডাক্তারের কাছে</h3>

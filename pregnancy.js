@@ -42,6 +42,11 @@ export const validCycle = (c) => {
 export const cycleDays = (c) => Math.round(validCycle(c) ?? 28);
 export const eddFromLmpCycle = (lmp, cycle) => addDays(lmp, 280 + (cycleDays(cycle) - 28));
 
+// প্রসবের পর মাসিক/ডিম্বস্ফুটন ফেরার আনুমানিক সময় (প্রসবের সম্ভাব্য তারিখ থেকে দিন গুনে)।
+// সূত্র: Jackson & Glasier, Hum Reprod Update ২০১১ (বুকের দুধ না খাওয়ালে প্রথম ডিম্বস্ফুটনের গড় প্রসবের ৪৫–৯৪ দিন পর);
+// Bouchard ২০১৮ (PMC6322125) এ উদ্ধৃত গবেষণায় বুকের দুধ খাওয়ালে প্রথম মাসিকের গড় ১৭৯–২৯৮ দিন পর (ব্যক্তিভেদে ৩৫–৬৯৮ দিন)।
+export const POSTPARTUM = { noFeed: [45, 94], feed: [179, 298] };
+
 export function pregInfo(pg, today) {
   if (!pg || !isDate(pg.edd) || !isDate(today)) return null;
   const cycle = validCycle(pg.cycle);
@@ -66,6 +71,10 @@ export function pregInfo(pg, today) {
     base, lmpEntered, lmp: lmpEntered ? pg.lmp : null,
     cycle: lmpEntered ? (cycle ?? 28) : null, cycleUsed: used, cycleAssumed, rounded,
     expected, missed: expected ? addDays(expected, 1) : null,
+    after: {
+      noFeed: [addDays(pg.edd, POSTPARTUM.noFeed[0]), addDays(pg.edd, POSTPARTUM.noFeed[1])],
+      feed: [addDays(pg.edd, POSTPARTUM.feed[0]), addDays(pg.edd, POSTPARTUM.feed[1])],
+    },
     shift: lmpEntered ? used - 28 : 0, // সম্ভাব্য প্রসবের তারিখ ২৮ দিনের চক্রের তুলনায় কত দিন সরেছে
     datesEstimated: lmpEntered && (cycleAssumed || irregular || rounded),
     irregular,
