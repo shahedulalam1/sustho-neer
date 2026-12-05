@@ -77,7 +77,7 @@ const tipOfDay = (d = new Date()) => TIPS[dayNo(d) % TIPS.length];
 function avatar(m, size = "") {
   const colors = ["c1", "c2", "c3", "c4"];
   const c = colors[(m.name || "").length % 4];
-  const inner = m.photo ? `<img alt="" src="${esc(m.photo)}">` : esc((m.name || "?").trim().charAt(0));
+  const inner = m.photo ? `<img alt="${esc(m.name || "সদস্যের ছবি")}" src="${esc(m.photo)}">` : esc((m.name || "?").trim().charAt(0));
   return `<div class="av ${size} ${c}" aria-hidden="true">${inner}</div>`;
 }
 
@@ -196,7 +196,7 @@ async function viewWelcome() {
   $app.innerHTML = `
     <div class="welcome">
       <div class="today" aria-label="আজকের তারিখ">📅 ${todayText()}</div>
-      <img class="logo" src="icon-192.png" alt="">
+      <img class="logo" src="icon-192.png" alt="সুস্থ নীড় লোগো">
       <h1>সুস্থ নীড়-এ স্বাগতম</h1>
       <p>পরিবারের সবার সুস্থতার তথ্য, এক জায়গায়, যত্নে।</p>
       ${faces ? `<div class="avatars">${faces}</div>` : ""}
@@ -970,7 +970,7 @@ async function viewVisitForm(memberId, vid) {
   const form = document.getElementById("vf");
   const prev = () => {
     document.getElementById("vprev").innerHTML = images.map((src, i) =>
-      `<div class="prev"><img alt="" src="${esc(src)}"><span>${kb(src)} KB</span><button type="button" class="icon-btn" data-act="rm-img" data-i="${i}" aria-label="সরান">✕</button></div>`).join("");
+      `<div class="prev"><img alt="নির্বাচিত ছবি ${bn(i + 1)}" src="${esc(src)}"><span>${kb(src)} KB</span><button type="button" class="icon-btn" data-act="rm-img" data-i="${i}" aria-label="সরান">✕</button></div>`).join("");
   };
   const totEl = document.getElementById("vtot");
   const updTot = () => {
@@ -1169,7 +1169,7 @@ function viewForm(m) {
         <label class="btn ghost" style="margin:0">ছবি বেছে নিন<input type="file" id="pf" accept="image/*"></label>
       </div>
 
-      <div class="field"><label>নাম *</label><input type="text" name="name" value="${esc(m.name)}" required></div>
+      <div class="field"><label for="m-name">নাম *</label><input type="text" id="m-name" name="name" value="${esc(m.name)}" required></div>
       <div class="field"><label>জন্মতারিখ * <span class="hint">(দিন, মাস, বছর আলাদা করে বেছে নিন)</span></label>
         <div class="dob3">
           <select id="dd" aria-label="দিন"><option value="">দিন</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${dobP.d === i + 1 ? "selected" : ""}>${bn(i + 1)}</option>`).join("")}</select>
@@ -1179,33 +1179,33 @@ function viewForm(m) {
         <input type="hidden" name="dob" value="${esc(m.dob)}">
         <div class="hint" id="agehint" style="margin-top:6px"></div>
       </div>
-      <div class="field"><label>লিঙ্গ</label>
-        <select name="gender">${opt("", m.gender || "", "বেছে নিন")}${opt("পুরুষ", m.gender)}${opt("নারী", m.gender)}</select></div>
+      <div class="field"><label for="m-gender">লিঙ্গ</label>
+        <select id="m-gender" name="gender">${opt("", m.gender || "", "বেছে নিন")}${opt("পুরুষ", m.gender)}${opt("নারী", m.gender)}</select></div>
       <div class="two">
-        <div class="field"><label>রক্তের গ্রুপ</label>
-          <select name="bloodGroup">${opt("unknown", m.bloodGroup || "unknown", "জানা নেই")}${BLOODS.map((b) => opt(b, m.bloodGroup)).join("")}</select></div>
-        <div class="field"><label>ওজন (কেজি)</label><input type="number" name="weightKg" step="0.1" min="0" max="300" inputmode="decimal" value="${esc(m.weightKg)}"></div>
+        <div class="field"><label for="m-bloodGroup">রক্তের গ্রুপ</label>
+          <select id="m-bloodGroup" name="bloodGroup">${opt("unknown", m.bloodGroup || "unknown", "জানা নেই")}${BLOODS.map((b) => opt(b, m.bloodGroup)).join("")}</select></div>
+        <div class="field"><label for="m-weightKg">ওজন (কেজি)</label><input type="number" id="m-weightKg" name="weightKg" step="0.1" min="0" max="300" inputmode="decimal" value="${esc(m.weightKg)}"></div>
       </div>
 
       <fieldset id="adult">
         <legend>রক্তচাপ ও ডায়াবেটিস</legend>
-        <div class="field"><label>রক্তচাপের অবস্থা <span class="hint">(ডাক্তারের মতে)</span></label>
-          <select name="bp">${Object.entries(BP_LABEL).map(([k, v]) => opt(k, m.bp || "unknown", v)).join("")}</select></div>
+        <div class="field"><label for="m-bp">রক্তচাপের অবস্থা <span class="hint">(ডাক্তারের মতে)</span></label>
+          <select id="m-bp" name="bp">${Object.entries(BP_LABEL).map(([k, v]) => opt(k, m.bp || "unknown", v)).join("")}</select></div>
         <div class="three">
-          <div class="field"><label>উপরের</label><input type="number" name="sys" inputmode="numeric" min="0" max="300" value="${esc(m.lastBP?.sys ?? "")}"></div>
-          <div class="field"><label>নিচের</label><input type="number" name="dia" inputmode="numeric" min="0" max="200" value="${esc(m.lastBP?.dia ?? "")}"></div>
-          <div class="field"><label>মাপের তারিখ</label><input type="date" name="bpdate" value="${esc(m.lastBP?.date ?? "")}"></div>
+          <div class="field"><label for="m-sys">উপরের</label><input type="number" id="m-sys" name="sys" inputmode="numeric" min="0" max="300" value="${esc(m.lastBP?.sys ?? "")}"></div>
+          <div class="field"><label for="m-dia">নিচের</label><input type="number" id="m-dia" name="dia" inputmode="numeric" min="0" max="200" value="${esc(m.lastBP?.dia ?? "")}"></div>
+          <div class="field"><label for="m-bpdate">মাপের তারিখ</label><input type="date" id="m-bpdate" name="bpdate" value="${esc(m.lastBP?.date ?? "")}"></div>
         </div>
-        <div class="field"><label>ডায়াবেটিস</label>
-          <select name="diabetes">${Object.entries(DIA_LABEL).map(([k, v]) => opt(k, m.diabetes || "unknown", v)).join("")}</select></div>
+        <div class="field"><label for="m-diabetes">ডায়াবেটিস</label>
+          <select id="m-diabetes" name="diabetes">${Object.entries(DIA_LABEL).map(([k, v]) => opt(k, m.diabetes || "unknown", v)).join("")}</select></div>
         <div class="two">
-          <div class="field"><label>শেষ সুগার <span class="hint">(${UNIT_LABEL[m.lastSugar?.unit || "mmol"]})</span></label><input type="number" name="sugar" step="0.1" min="0" max="${m.lastSugar?.unit === "mgdl" ? 1000 : 60}" inputmode="decimal" value="${esc(m.lastSugar?.value ?? "")}"></div>
-          <div class="field"><label>মাপের তারিখ</label><input type="date" name="sugardate" value="${esc(m.lastSugar?.date ?? "")}"></div>
+          <div class="field"><label for="m-sugar">শেষ সুগার <span class="hint">(${UNIT_LABEL[m.lastSugar?.unit || "mmol"]})</span></label><input type="number" id="m-sugar" name="sugar" step="0.1" min="0" max="${m.lastSugar?.unit === "mgdl" ? 1000 : 60}" inputmode="decimal" value="${esc(m.lastSugar?.value ?? "")}"></div>
+          <div class="field"><label for="m-sugardate">মাপের তারিখ</label><input type="date" id="m-sugardate" name="sugardate" value="${esc(m.lastSugar?.date ?? "")}"></div>
         </div>
       </fieldset>
 
-      <div class="field"><label>অ্যালার্জি <span class="hint">(ওষুধ বা খাবার)</span></label><input type="text" name="allergies" value="${esc(m.allergies)}"></div>
-      <div class="field"><label>আগের অসুখ বা অপারেশন</label><textarea name="pastIllness">${esc(m.pastIllness)}</textarea></div>
+      <div class="field"><label for="m-allergies">অ্যালার্জি <span class="hint">(ওষুধ বা খাবার)</span></label><input type="text" id="m-allergies" name="allergies" value="${esc(m.allergies)}"></div>
+      <div class="field"><label for="m-pastIllness">আগের অসুখ বা অপারেশন</label><textarea id="m-pastIllness" name="pastIllness">${esc(m.pastIllness)}</textarea></div>
 
       <div class="err" id="ferr"></div>
       <button class="btn block" type="submit">সেভ করুন</button>
