@@ -60,6 +60,11 @@ button { cursor: pointer; }
 .logo { width: 96px; height: 96px; border-radius: 22px; box-shadow: var(--shadow); }
 .welcome h1 { font-size: 2.1rem; color: var(--brand-dark); }
 .welcome p { margin: 0; color: var(--muted); font-size: 1.05rem; max-width: 22rem; }
+.welcome .tagline { margin: -6px 0 4px; font-size: 1.1rem; font-weight: 600; color: var(--brand-dark); max-width: 22rem; }
+.feature-list { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 280px; margin: 8px 0 4px; text-align: left; }
+.feature-item { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; font-size: 0.98rem; font-weight: 500; color: var(--text); box-shadow: var(--shadow); }
+.welcome .login-note { margin-top: 6px; font-size: 0.95rem; }
+.welcome .trust-note { margin-top: -4px; font-size: 0.85rem; color: var(--muted); max-width: 22rem; }
 .avatars { display: flex; justify-content: center; margin: 6px 0 4px; }
 .avatars .av { margin-left: -10px; border: 3px solid var(--bg); }
 .avatars .av:first-child { margin-left: 0; }

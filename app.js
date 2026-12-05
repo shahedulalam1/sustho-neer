@@ -168,10 +168,18 @@ function demoBanner() {
 function viewLogin() {
   $app.innerHTML = `
     <div class="welcome">
-      <img class="logo" src="icon-192.png" alt="">
+      <img class="logo" src="icon-192.png" alt="সুস্থ নীড় লোগো">
       <h1>সুস্থ নীড়</h1>
-      <p>শুধু পরিবারের জন্য। নিজের Google অ্যাকাউন্ট দিয়ে প্রবেশ করুন।</p>
+      <p class="tagline">পরিবারের স্বাস্থ্য তথ্য, এক জায়গায়</p>
+      <div class="feature-list">
+        <div class="feature-item">💊 ওষুধের হিসাব ও রিমাইন্ডার</div>
+        <div class="feature-item">📈 রক্তচাপ ও সুগার রেকর্ড</div>
+        <div class="feature-item">💉 টিকা ও শিশুর যত্ন</div>
+        <div class="feature-item">🩺 ডাক্তার ও খরচের হিসাব</div>
+      </div>
+      <p class="login-note">শুধু পরিবারের জন্য। নিজের Google অ্যাকাউন্ট দিয়ে প্রবেশ করুন।</p>
       <button class="btn big google" id="gbtn">Google দিয়ে প্রবেশ করুন</button>
+      <p class="trust-note">আপনার তথ্য শুধু আপনার পরিবার দেখতে পারবে</p>
       <div class="err" id="lerr"></div>
     </div>`;
   document.getElementById("gbtn").onclick = async () => {
