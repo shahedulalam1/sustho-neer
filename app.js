@@ -49,6 +49,30 @@ function dateBn(iso) {
   return `${bn(d.getDate())} ${months[d.getMonth()]} ${bn(d.getFullYear())}`;
 }
 
+const WEEKDAYS = ["রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার"];
+function todayText(d = new Date()) {
+  return `${WEEKDAYS[d.getDay()]}, ${bn(d.getDate())} ${MONTHS[d.getMonth()]} ${bn(d.getFullYear())}`;
+}
+// সাধারণ স্বাস্থ্য-পরামর্শ (WHO-র সাধারণ নির্দেশনা ও সর্বজনবিদিত অভ্যাস)। ডাক্তারের পরামর্শের বিকল্প নয়।
+const TIPS = [
+  { t: "হাত ধোয়া", d: "খাওয়ার আগে এবং টয়লেটের পরে সাবান দিয়ে হাত ধুন।" },
+  { t: "ফল ও সবজি", d: "প্রতিদিন ফল ও সবজি খান। WHO দিনে অন্তত ৪০০ গ্রাম ফল-সবজি খেতে বলে।" },
+  { t: "লবণ কম", d: "দিনে ৫ গ্রামের (প্রায় এক চা-চামচ) কম লবণ খান (WHO)। উচ্চ রক্তচাপ থাকলে ডাক্তারের কথা মানুন।" },
+  { t: "হাঁটা ও ব্যায়াম", d: "প্রাপ্তবয়স্করা সপ্তাহে অন্তত ১৫০ মিনিট মাঝারি ব্যায়াম করুন, যেমন দ্রুত হাঁটা (WHO)।" },
+  { t: "রক্তচাপ মাপা", d: "ঘরে রক্তচাপ মাপলে একই সময়ে মাপুন, “রেকর্ড” ট্যাবে লিখে রাখুন, ডাক্তারের কাছে গেলে দেখান।" },
+  { t: "ওষুধের কোর্স", d: "ডাক্তার না বললে ওষুধ বন্ধ করবেন না, আর কোর্স শেষ না করে নিজে ছাড়বেন না।" },
+  { t: "প্রেসক্রিপশন রাখুন", d: "প্রেসক্রিপশনের ছবি তুলে “চিকিৎসা” ট্যাবে রাখুন, ডাক্তারকে দেখানোর সময় কাজে লাগবে।" },
+  { t: "চিনিযুক্ত পানীয় কম", d: "কোমল পানীয় ও বেশি চিনির শরবত কম খান, সাদা পানি বেশি খান।" },
+  { t: "নিরাপদ পানি", d: "বিশুদ্ধ ও নিরাপদ পানি পান করুন, খাবার ঢেকে রাখুন।" },
+  { t: "ঘুম", d: "প্রতিদিন প্রায় একই সময়ে ঘুমান ও উঠুন। প্রাপ্তবয়স্কদের সাধারণত ৭–৯ ঘণ্টা ঘুম দরকার।" },
+  { t: "শিশুর টিকা", d: "শিশুর সরকারি টিকা-কার্ড মিলিয়ে নিন, কোনো টিকা বাদ পড়লে স্বাস্থ্যকর্মীকে জানান।" },
+  { t: "তামাক থেকে দূরে", d: "ধূমপান, জর্দা ও অন্য তামাক এড়িয়ে চলুন।" },
+  { t: "জ্বর না কমলে", d: "জ্বর কয়েক দিনেও না কমলে বা বাড়লে নিজে ওষুধ না খেয়ে ডাক্তার দেখান।" },
+  { t: "জরুরি লক্ষণ", d: "বুকে চাপ বা ব্যথা, হঠাৎ শ্বাসকষ্ট, মুখ বেঁকে যাওয়া, কথা জড়িয়ে যাওয়া বা এক পাশ অবশ হলে দেরি না করে হাসপাতালে যান।" },
+];
+const dayNo = (d = new Date()) => Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+const tipOfDay = (d = new Date()) => TIPS[dayNo(d) % TIPS.length];
+
 function avatar(m, size = "") {
   const colors = ["c1", "c2", "c3", "c4"];
   const c = colors[(m.name || "").length % 4];
@@ -79,15 +103,29 @@ function resizePhoto(file, max = 256) {
 const go = (h) => { location.hash = h; };
 window.addEventListener("hashchange", render);
 
+function updateNav(page, show) {
+  const nav = document.getElementById("nav");
+  if (!nav) return;
+  nav.classList.toggle("hidden", !show);
+  document.body.classList.toggle("has-nav", !!show);
+  if (!show) return;
+  const cur = page === "" ? "home" : page === "tips" ? "tips" : "members";
+  nav.innerHTML = [["home", "#", "🏠", "হোম"], ["members", "#members", "👨‍👩‍👧", "ফ্যামিলি মেম্বার"], ["tips", "#tips", "💡", "টিপস"]]
+    .map(([k, to, ic, lb]) => `<button class="${k === cur ? "on" : ""}" data-go="${to}" ${k === cur ? 'aria-current="page"' : ""}><span class="ic" aria-hidden="true">${ic}</span><span>${lb}</span></button>`).join("");
+}
+
 async function render() {
   if (!session.ready) { $app.innerHTML = `<div class="loading">লোড হচ্ছে…</div>`; return; }
   const h = location.hash.slice(1);
   const i = h.indexOf("-");
   const page = i < 0 ? h : h.slice(0, i);
   const id = i < 0 ? "" : h.slice(i + 1);
-  if (!session.demo && !session.user) return viewLogin();
+  const authed = session.demo || !!session.user;
+  updateNav(page, authed && !["add", "edit", "addmed", "editmed", "addrec", "addvisit", "givevax", "addvax", "editpreg"].includes(page));
+  if (!authed) return viewLogin();
   try {
     if (!page) return viewWelcome();
+    if (page === "tips") return viewTips();
     if (page === "members") return await viewMembers();
     if (page === "member") return await viewProfile(id);
     if (page === "add") return viewForm(null);
@@ -146,14 +184,30 @@ async function viewWelcome() {
   const faces = members.slice(0, 5).map((m) => avatar(m)).join("");
   $app.innerHTML = `
     <div class="welcome">
+      <div class="today" aria-label="আজকের তারিখ">📅 ${todayText()}</div>
       <img class="logo" src="icon-192.png" alt="">
       <h1>সুস্থ নীড়-এ স্বাগতম</h1>
       <p>পরিবারের সবার সুস্থতার তথ্য, এক জায়গায়, যত্নে।</p>
       ${faces ? `<div class="avatars">${faces}</div>` : ""}
       <button class="btn big" data-go="#members">প্রবেশ করুন →</button>
+      <div class="card tipcard"><div class="sub">আজকের টিপ</div><div class="med-name">💡 ${esc(tipOfDay().t)}</div><div>${esc(tipOfDay().d)}</div>
+        <button class="link-btn" data-go="#tips">সব টিপস দেখুন →</button></div>
       ${session.demo ? `<div class="banner" style="max-width:22rem">ডেমো মোড: নমুনা তথ্য দেখানো হচ্ছে</div>` : ""}
       ${!session.demo ? `<button class="link-btn" data-act="logout">লগ আউট</button>` : ""}
     </div>`;
+}
+
+// ---------- টিপস ----------
+function viewTips() {
+  const today = tipOfDay();
+  $app.innerHTML = `
+    <div class="topbar"><h2>স্বাস্থ্য টিপস</h2></div>
+    <div class="today inline">📅 ${todayText()}</div>
+    <div class="card" style="background:var(--brand-soft)"><div class="sub">আজকের টিপ</div>
+      <div class="med-name">💡 ${esc(today.t)}</div><div>${esc(today.d)}</div></div>
+    <h3 class="sec">সব টিপস</h3>
+    <div class="card">${TIPS.map((x) => `<div class="row" style="display:block"><div class="med-name">${esc(x.t)}</div><div class="sub">${esc(x.d)}</div></div>`).join("")}</div>
+    <p class="note-text">এগুলো সাধারণ পরামর্শ, ডাক্তারের পরামর্শের বিকল্প নয়। নিজের বা পরিবারের কারও অসুখ থাকলে ডাক্তারের কথাই আগে মানুন।</p>`;
 }
 
 // ---------- সদস্য তালিকা ----------
