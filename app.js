@@ -733,7 +733,7 @@ async function viewPreg(id, editing) {
         <div class="field"><label for="plmp">শেষ মাসিকের প্রথম দিন</label><input type="date" id="plmp" name="lmp" value="${pi && pi.lmpEntered ? esc(pi.lmp) : ""}" max="${today}"></div>
         <div class="field"><label for="pcyc">মাসিক চক্র কত দিনের? <span class="hint">(ঐচ্ছিক, ২১–৪৫; কয়েক মাসের গড় হলে ২৯.৫ এর মতো লিখতে পারেন)</span></label><input type="number" id="pcyc" name="cycle" inputmode="decimal" min="21" max="45" step="0.1" value="${pg && pg.cycle != null && pi && pi.lmpEntered ? esc(pg.cycle) : ""}" placeholder="খালি রাখলে ২৮ দিন ধরা হবে"></div>
         <label class="check"><input type="checkbox" name="irregular" ${pg && pg.irregular ? "checked" : ""}> মাসিক অনিয়মিত</label>
-        <div class="field"><label for="pedd">অথবা ডাক্তারের দেওয়া প্রসবের সম্ভাব্য তারিখ <span class="hint">(থাকলে এটাই ধরা হবে)</span></label><input type="date" id="pedd" name="edd" value="${pg && !(pi && pi.lmpEntered) ? esc(pg.edd) : ""}"></div>
+        <div class="field"><label for="pedd">অথবা ডাক্তারের দেওয়া প্রসবের সম্ভাব্য তারিখ <span class="hint">(শেষ মাসিকের ঘর খালি থাকলে এটাই ধরা হবে; শেষ মাসিকের তারিখ দিলে সেটাই ধরা হবে)</span></label><input type="date" id="pedd" name="edd" value="${pg && !(pi && pi.lmpEntered) ? esc(pg.edd) : ""}"></div>
         <div class="err" id="perr"></div>
         <button class="btn block" type="submit" id="psave">সেভ করুন</button>
       </form>
@@ -749,16 +749,22 @@ async function viewPreg(id, editing) {
       const irregular = !!f.get("irregular");
       if (!edd && !lmp) { err.textContent = "একটি তারিখ দিন।"; return; }
       if (edd && !isDate(edd)) { err.textContent = "প্রসবের তারিখটি ঠিক নয়।"; return; }
-      if (!edd && !isDate(lmp)) { err.textContent = "শেষ মাসিকের তারিখটি ঠিক নয়।"; return; }
-      if (!edd && lmp > today) { err.textContent = "শেষ মাসিকের তারিখ আজকের পরে হতে পারে না।"; return; }
-      if (!edd && cycleRaw && validCycle(cycleRaw) == null) { err.textContent = "চক্র ২১ থেকে ৪৫ দিনের মধ্যে হতে হবে (দশমিকের পরে ১ ঘর পর্যন্ত)।"; return; }
-      const cycle = !edd && cycleRaw ? validCycle(cycleRaw) : null;
-      if (!edd) edd = eddFromLmpCycle(lmp, cycle);
-      const p = pregInfo({ edd, lmp: f.get("edd") ? null : lmp, cycle }, today);
+      // শেষ মাসিকের তারিখ দিলে সেটাই আসল ভিত্তি; ডাক্তারের তারিখ কেবল তখনই ধরা হয় যখন শেষ মাসিকের ঘর খালি
+      const useLmp = !!lmp;
+      if (useLmp && !isDate(lmp)) { err.textContent = "শেষ মাসিকের তারিখটি ঠিক নয়।"; return; }
+      if (useLmp && lmp > today) { err.textContent = "শেষ মাসিকের তারিখ আজকের পরে হতে পারে না।"; return; }
+      if (useLmp && cycleRaw && validCycle(cycleRaw) == null) { err.textContent = "চক্র ২১ থেকে ৪৫ দিনের মধ্যে হতে হবে (দশমিকের পরে ১ ঘর পর্যন্ত)।"; return; }
+      const cycle = useLmp && cycleRaw ? validCycle(cycleRaw) : null;
+      if (useLmp) {
+        const calc = eddFromLmpCycle(lmp, cycle);
+        if (edd && edd !== calc && !confirm(`ডাক্তারের দেওয়া তারিখ ${dateBn(edd)} বদলে শেষ মাসিক থেকে হিসাব করা ${dateBn(calc)} ধরা হবে। ঠিক আছে?`)) return;
+        edd = calc;
+      }
+      const p = pregInfo({ edd, lmp: useLmp ? lmp : null, cycle }, today);
       if (p.days < 0 || p.days > 301) { err.textContent = "তারিখটি ঠিক মনে হচ্ছে না (বর্তমান গর্ভাবস্থার জন্য ০–৪৩ সপ্তাহের মধ্যে হতে হবে)।"; return; }
       document.getElementById("psave").disabled = true;
       try {
-        await store.saveMember({ id, pregnancy: { ...(pg || {}), edd, lmp: f.get("edd") ? null : lmp, cycle, irregular, done: pg ? pg.done || [] : [] } });
+        await store.saveMember({ id, pregnancy: { ...(pg || {}), edd, lmp: useLmp ? lmp : null, cycle, irregular, done: pg ? pg.done || [] : [] } });
         toast("সেভ হয়েছে ✔");
         go("#preg-" + id);
       } catch (er) { console.error(er); document.getElementById("psave").disabled = false; err.textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
