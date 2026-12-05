@@ -1,6 +1,7 @@
 import * as store from "./store.js";
 import { SLOTS, MEALS, timeText, remainingDays, todayISO, buildIcs } from "./reminders.js";
 import { eddFromLmp, lmpFromEdd, progress, ancRows, DANGER, DANGER_NOTE, BASICS } from "./pregnancy.js";
+import { visitTotal, visitFee, visitMed, visitTest, PERIODS, inPeriod, money, summarize } from "./costs.js";
 import { SCHEDULE, WHEN_ORDER, buildVaxList, nextVax, careFor, CARE } from "./childcare.js";
 import { UNIT_LABEL, SUGAR_CTX, bpStatus, sugarStatus, sortAsc, readingText, readingStatus, chartSvg } from "./health.js";
 
@@ -144,6 +145,7 @@ async function render() {
     if (page === "addvisit") return await viewVisitForm(id);
     if (page === "visit") { const [mid, vid] = id.split("."); return await viewVisit(mid, vid); }
     if (page === "doctors") return await viewDoctors();
+    if (page === "costs") return await viewCosts();
     if (page === "editmed") { const [mid, medId] = id.split("."); return await viewMedForm(mid, medId); }
     go("#");
   } catch (e) {
@@ -226,7 +228,8 @@ async function viewMembers() {
     ${all.length > 6 ? `<input class="search" id="q" type="search" placeholder="নাম দিয়ে খুঁজুন">` : ""}
     <div id="list">${list.map(memberCard).join("") || `<div class="soon">কেউ নেই</div>`}</div>
     ${showArchived ? "" : `<button class="btn peach block add-btn" data-go="#add">➕ নতুন সদস্য যোগ করুন</button>
-    <button class="btn ghost block" data-go="#doctors" style="margin-bottom:12px">🩺 ডাক্তার খুঁজুন ও আমাদের ডাক্তার</button>`}
+    <button class="btn ghost block" data-go="#doctors" style="margin-bottom:12px">🩺 ডাক্তার খুঁজুন ও আমাদের ডাক্তার</button>
+    <button class="btn ghost block" data-go="#costs" style="margin-bottom:12px">💰 ডাক্তার ও ওষুধের খরচের হিসাব</button>`}
     ${archivedCount || showArchived
       ? `<div class="center"><button class="link-btn" data-act="toggle-archived">${showArchived ? "← সদস্য তালিকায় ফিরুন" : `আর্কাইভ করা সদস্য দেখুন (${bn(archivedCount)})`}</button></div>` : ""}`;
   const q = document.getElementById("q");
@@ -874,8 +877,12 @@ async function viewVisits(id) {
           <div class="sub">${dateBn(v.date)}${v.place ? " · " + esc(v.place) : ""}</div>
           ${v.reason ? `<div class="sub">${esc(v.reason)}</div>` : ""}
         </div>
-        ${(v.images || []).length ? `<span class="chip soft">📎 ${bn(v.images.length)}</span>` : ""}
+        <div class="vcol">
+          ${visitTotal(v) ? `<span class="chip soft">৳ ${money(visitTotal(v))}</span>` : ""}
+          ${(v.imageCount ?? (v.images || []).length) ? `<span class="chip soft">📎 ${bn(v.imageCount ?? v.images.length)}</span>` : ""}
+        </div>
       </button>`).join("") : `<div class="card soon">এখনো কোনো ডাক্তার দেখানোর তথ্য নেই। প্রেসক্রিপশনের ছবি তুলে রাখলে পরে খুঁজে পাওয়া সহজ হয়।</div>`}
+    <button class="link-btn" data-go="#costs">💰 খরচের হিসাব দেখুন →</button>
     <button class="link-btn" data-go="#doctors">🩺 ডাক্তার খুঁজুন ও আমাদের ডাক্তার →</button>`;
 }
 
@@ -883,6 +890,8 @@ async function viewVisit(memberId, vid) {
   const m = await store.getMember(memberId);
   const v = m && (await store.getVisit(memberId, vid));
   if (!v) return go("#visits-" + memberId);
+  let imgs = [];
+  try { imgs = await store.getVisitImages(memberId, v); } catch (e) { console.error(e); }
   $app.innerHTML = `
     <div class="topbar">
       <button class="icon-btn" data-go="#visits-${esc(memberId)}" aria-label="ফিরে যান">←</button>
@@ -896,7 +905,13 @@ async function viewVisit(memberId, vid) {
       <div class="row"><span class="k">পরের তারিখ</span><span class="v">${v.followUp ? dateBn(v.followUp) : "—"}</span></div>
       ${v.note ? `<div class="row"><span class="k">নোট</span><span class="v">${esc(v.note)}</span></div>` : ""}
     </div>
-    ${(v.images || []).map((src, i) => `<div class="card"><div class="sub">প্রেসক্রিপশন/রিপোর্ট ${bn(i + 1)}</div><img class="rx" alt="প্রেসক্রিপশনের ছবি ${bn(i + 1)}" src="${esc(src)}"></div>`).join("")}
+    ${visitTotal(v) ? `<div class="card"><h3 class="sec">💰 খরচ</h3>
+      <div class="row"><span class="k">ডাক্তারের ভিজিট</span><span class="v">৳ ${money(visitFee(v))}</span></div>
+      <div class="row"><span class="k">ওষুধ কেনা</span><span class="v">৳ ${money(visitMed(v))}</span></div>
+      <div class="row"><span class="k">পরীক্ষা</span><span class="v">৳ ${money(visitTest(v))}</span></div>
+      <div class="row"><span class="k"><b>মোট</b></span><span class="v"><b>৳ ${money(visitTotal(v))}</b></span></div></div>` : ""}
+    ${(v.imageCount && !imgs.length ? `<div class="card soon">ছবি আনা যায়নি, ইন্টারনেট দেখে আবার চেষ্টা করুন।</div>` : "")}
+    ${imgs.map((src, i) => `<div class="card"><div class="sub">প্রেসক্রিপশন/রিপোর্ট ${bn(i + 1)}</div><img class="rx" alt="প্রেসক্রিপশনের ছবি ${bn(i + 1)}" src="${esc(src)}"></div>`).join("")}
     ${v.doctor ? `<a class="btn ghost block" href="${mapsLink(v.doctor + " " + (v.place || ""))}" target="_blank" rel="noopener" style="margin-bottom:12px">📍 Google Maps-এ দেখুন</a>` : ""}
     <button class="btn danger block" data-act="del-visit" data-mem="${esc(memberId)}" data-id="${esc(v.id)}">এই তথ্য মুছুন</button>`;
 }
@@ -920,6 +935,13 @@ async function viewVisitForm(memberId) {
       </div>
       <div class="field"><label for="vr">কী কারণে দেখালেন</label><input type="text" id="vr" name="reason"></div>
       <div class="field"><label for="vn">ডাক্তারের পরামর্শ/নোট</label><textarea id="vn" name="note"></textarea></div>
+      <fieldset>
+        <legend>খরচ (টাকা, ঐচ্ছিক)</legend>
+        <div class="field"><label for="vfee">ডাক্তারের ভিজিট</label><input type="number" id="vfee" name="fee" inputmode="numeric" min="0" max="10000000" step="1"></div>
+        <div class="field"><label for="vmed">ওষুধ কেনা হয়েছে (মোট টাকা)</label><input type="number" id="vmed" name="medCost" inputmode="numeric" min="0" max="10000000" step="1"></div>
+        <div class="field"><label for="vtest">পরীক্ষার খরচ</label><input type="number" id="vtest" name="testCost" inputmode="numeric" min="0" max="10000000" step="1"></div>
+        <div class="hint" id="vtot"></div>
+      </fieldset>
       <div class="field"><label>প্রেসক্রিপশন বা রিপোর্টের ছবি <span class="hint">(সর্বোচ্চ ${bn(MAX_IMGS)}টি, ছোট করে সেভ হবে)</span></label>
         <label class="btn ghost block" style="margin:0">📷 ছবি তুলুন বা বেছে নিন<input type="file" id="vimg" accept="image/*" multiple hidden></label>
         <div id="vprev" class="prevs"></div></div>
@@ -931,6 +953,13 @@ async function viewVisitForm(memberId) {
     document.getElementById("vprev").innerHTML = images.map((src, i) =>
       `<div class="prev"><img alt="" src="${esc(src)}"><span>${kb(src)} KB</span><button type="button" class="icon-btn" data-act="rm-img" data-i="${i}" aria-label="সরান">✕</button></div>`).join("");
   };
+  const totEl = document.getElementById("vtot");
+  const updTot = () => {
+    const g = (n) => Math.max(0, Math.round(Number(form.elements[n].value) || 0));
+    const t = g("fee") + g("medCost") + g("testCost");
+    totEl.textContent = t ? `মোট খরচ: ৳ ${money(t)}` : "";
+  };
+  for (const n of ["fee", "medCost", "testCost"]) form.elements[n].addEventListener("input", updTot);
   visitImgHook = { remove: (i) => { images.splice(i, 1); prev(); } };
   document.getElementById("vimg").onchange = async (e) => {
     const err = document.getElementById("verr");
@@ -948,7 +977,10 @@ async function viewVisitForm(memberId) {
     const err = document.getElementById("verr");
     const doctor = String(f.get("doctor") || "").trim();
     if (!doctor) { err.textContent = "ডাক্তারের নাম দিতে হবে।"; return; }
+    const cost = (k) => { const x = Math.round(Number(f.get(k))); return Number.isFinite(x) && x > 0 ? x : 0; };
+    for (const k of ["fee", "medCost", "testCost"]) if (Number(f.get(k)) < 0 || Number(f.get(k)) > 1e7) { err.textContent = "খরচের সংখ্যা ঠিক নয়।"; return; }
     const v = {
+      fee: cost("fee"), medCost: cost("medCost"), testCost: cost("testCost"),
       doctor, place: String(f.get("place") || "").trim(), date: f.get("date") || todayISO(),
       followUp: f.get("followUp") || "", reason: String(f.get("reason") || "").trim(),
       note: String(f.get("note") || "").trim(), images,
@@ -964,6 +996,59 @@ async function viewVisitForm(memberId) {
   };
 }
 let visitImgHook = null;
+
+// ---------- খরচের হিসাব ----------
+let costFilter = { period: "all", member: "all" };
+async function viewCosts() {
+  const members = (await store.listMembers()).filter((m) => !m.archived);
+  const all = [];
+  for (const m of members) {
+    let vs = [];
+    try { vs = await store.listVisits(m.id); } catch (e) { console.error(e); }
+    for (const v of vs) all.push({ member: m, visit: v });
+  }
+  const today = todayISO();
+  if (costFilter.member !== "all" && !members.some((m) => m.id === costFilter.member)) costFilter.member = "all";
+  const rows = all.filter((r) => (costFilter.member === "all" || r.member.id === costFilter.member) && inPeriod(r.visit.date || "", costFilter.period, today));
+  const S = summarize(rows);
+  const list = (items) => items.length
+    ? items.map((e) => `<div class="row"><span class="k">${esc(e.label)} <span class="hint">(${bn(e.n)} বার)</span></span><span class="v">৳ ${money(e.total)}</span></div>`).join("")
+    : `<div class="sub">কিছু নেই</div>`;
+  const sorted = [...rows].sort(byDateDesc);
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
+      <h2>খরচের হিসাব</h2>
+    </div>
+    ${demoBanner()}
+    <div class="two">
+      <div class="field"><label for="cperiod">সময়</label>
+        <select id="cperiod">${Object.entries(PERIODS).map(([k, v]) => `<option value="${k}" ${costFilter.period === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+      <div class="field"><label for="cmember">কার জন্য</label>
+        <select id="cmember"><option value="all">সবাই</option>${members.map((m) => `<option value="${esc(m.id)}" ${costFilter.member === m.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></div>
+    </div>
+    <div class="card" style="background:var(--peach-soft)">
+      <div class="sub">মোট খরচ · ${bn(S.count)}বার ডাক্তার দেখানো</div>
+      <div class="rec-big">৳ ${money(S.total)}</div>
+    </div>
+    <div class="grid2" style="margin-bottom:14px">
+      <div class="stat"><div class="lbl">ডাক্তারের ভিজিট</div><div class="val">৳ ${money(S.fee)}</div></div>
+      <div class="stat"><div class="lbl">ওষুধ কেনা</div><div class="val">৳ ${money(S.med)}</div></div>
+      <div class="stat"><div class="lbl">পরীক্ষা</div><div class="val">৳ ${money(S.test)}</div></div>
+    </div>
+    ${S.count ? `
+    <h3 class="sec">কার জন্য কত</h3><div class="card">${list(S.members)}</div>
+    <h3 class="sec">কোন ডাক্তারে কত</h3><div class="card">${list(S.doctors)}</div>
+    <h3 class="sec">মাস অনুযায়ী</h3><div class="card">${list(S.months.map((e) => ({ ...e, label: e.key === "—" ? e.label : `${MONTHS[Number(e.key.slice(5, 7)) - 1]} ${bn(e.key.slice(0, 4))}` })))}</div>
+    <h3 class="sec">সব ভিজিট</h3>
+    <div class="card">${sorted.map(({ member, visit: v }) => `<button class="member visit" style="box-shadow:none;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0" data-go="#visit-${esc(member.id)}.${esc(v.id)}">
+        <div class="info"><div class="name">${esc(v.doctor || "ডাক্তারের নাম নেই")}</div><div class="sub">${dateBn(v.date)} · ${esc(member.name)}</div></div>
+        <span class="chip soft">৳ ${money(visitTotal(v))}</span></button>`).join("")}</div>`
+    : `<div class="card soon">এই সময়ে কোনো ডাক্তার দেখানোর তথ্য নেই। “চিকিৎসা” ট্যাবে ডাক্তার দেখানো যোগ করার সময় ভিজিট ও ওষুধের খরচ লিখুন।</div>`}
+    <p class="note-text">যেসব ভিজিটে খরচ লেখা নেই, সেগুলো ০ টাকা ধরা হয়েছে।</p>`;
+  document.getElementById("cperiod").onchange = (e) => { costFilter.period = e.target.value; render(); };
+  document.getElementById("cmember").onchange = (e) => { costFilter.member = e.target.value; render(); };
+}
 
 // ---------- ডাক্তার খোঁজা ও আমাদের ডাক্তার ----------
 const SPECIALTIES = ["মেডিসিন", "ডায়াবেটিস ও হরমোন", "হৃদরোগ", "শিশু", "গাইনি", "চোখ", "নাক-কান-গলা", "হাড় ও জোড়া", "চর্ম", "দাঁত", "স্নায়ু (নিউরো)", "কিডনি"];

@@ -278,18 +278,34 @@ export async function getVisit(memberId, visitId) {
   const d = await fb.F.getDoc(fb.F.doc(fb.db, "members", memberId, "visits", visitId));
   return d.exists() ? { id: d.id, ...d.data() } : null;
 }
+// ছবি আলাদা নথিতে (visitImages/{ভিজিটের আইডি}) থাকে, যাতে তালিকা ও খরচের হিসাব ভারী না হয়।
 export async function addVisit(memberId, v) {
-  const data = { ...v, createdAt: Date.now() };
+  const { images = [], ...rest } = v;
+  const data = { ...rest, imageCount: images.length, createdAt: Date.now() };
   delete data.id;
   if (!fb) {
     const list = memVisits[memberId] || (memVisits[memberId] = []);
     const id = "v" + Date.now();
-    list.push({ ...data, id });
+    list.push({ ...data, images, id });
     demoVisitsSave(memVisits);
     return id;
   }
   const ref = await fb.F.addDoc(fb.F.collection(fb.db, "members", memberId, "visits"), data);
+  if (images.length) {
+    try {
+      await fb.F.setDoc(fb.F.doc(fb.db, "members", memberId, "visitImages", ref.id), { images });
+    } catch (e) {
+      await fb.F.deleteDoc(ref).catch(() => {});
+      throw e;
+    }
+  }
   return ref.id;
+}
+export async function getVisitImages(memberId, visit) {
+  if (visit.images && visit.images.length) return visit.images; // আগের পদ্ধতিতে রাখা ছবি
+  if (!visit.imageCount || !fb) return [];
+  const d = await fb.F.getDoc(fb.F.doc(fb.db, "members", memberId, "visitImages", visit.id));
+  return d.exists() ? d.data().images || [] : [];
 }
 export async function deleteVisit(memberId, visitId) {
   if (!fb) {
@@ -298,6 +314,7 @@ export async function deleteVisit(memberId, visitId) {
     return;
   }
   await fb.F.deleteDoc(fb.F.doc(fb.db, "members", memberId, "visits", visitId));
+  await fb.F.deleteDoc(fb.F.doc(fb.db, "members", memberId, "visitImages", visitId)).catch(() => {});
 }
 
 // ---------- শিশুর টিকা (members/{id}/vaccines, নথির নাম = টিকার কী) ----------
