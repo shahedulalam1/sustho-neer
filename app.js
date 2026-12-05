@@ -122,7 +122,7 @@ async function render() {
   const page = i < 0 ? h : h.slice(0, i);
   const id = i < 0 ? "" : h.slice(i + 1);
   const authed = session.demo || !!session.user;
-  updateNav(page, authed && !["add", "edit", "addmed", "editmed", "addrec", "addvisit", "givevax", "addvax", "editpreg"].includes(page));
+  updateNav(page, authed && !["add", "edit", "addmed", "editmed", "addrec", "addvisit", "editvisit", "givevax", "addvax", "editpreg"].includes(page));
   if (!authed) return viewLogin();
   try {
     if (!page) return viewWelcome();
@@ -143,6 +143,7 @@ async function render() {
     if (page === "care") return await viewCare(id);
     if (page === "visits") return await viewVisits(id);
     if (page === "addvisit") return await viewVisitForm(id);
+    if (page === "editvisit") { const [mid, vid] = id.split("."); return await viewVisitForm(mid, vid); }
     if (page === "visit") { const [mid, vid] = id.split("."); return await viewVisit(mid, vid); }
     if (page === "doctors") return await viewDoctors();
     if (page === "costs") return await viewCosts();
@@ -896,6 +897,7 @@ async function viewVisit(memberId, vid) {
     <div class="topbar">
       <button class="icon-btn" data-go="#visits-${esc(memberId)}" aria-label="ফিরে যান">←</button>
       <h2>${esc(v.doctor || "ডাক্তার দেখানো")}</h2>
+      <button class="icon-btn" data-go="#editvisit-${esc(memberId)}.${esc(v.id)}" aria-label="সম্পাদনা">✏️</button>
     </div>
     <div class="card">
       <div class="row"><span class="k">কার জন্য</span><span class="v">${esc(m.name)}</span></div>
@@ -916,37 +918,46 @@ async function viewVisit(memberId, vid) {
     <button class="btn danger block" data-act="del-visit" data-mem="${esc(memberId)}" data-id="${esc(v.id)}">এই তথ্য মুছুন</button>`;
 }
 
-async function viewVisitForm(memberId) {
+async function viewVisitForm(memberId, vid) {
   const m = await store.getMember(memberId);
   if (!m) return go("#members");
-  let images = [];
+  let ev = null, images = [], keep = false;
+  if (vid) {
+    ev = await store.getVisit(memberId, vid);
+    if (!ev) return go("#visits-" + memberId);
+    try { images = [...(await store.getVisitImages(memberId, ev))]; } catch (e) { console.error(e); }
+    keep = !!ev.imageCount && !images.length; // ছবি আনা যায়নি: না ছুঁয়ে রাখব
+  }
+  let touched = false;
+  const X = ev || {};
+  const val = (k) => esc(X[k] == null || X[k] === 0 ? "" : X[k]);
   $app.innerHTML = `
     <div class="topbar">
       <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
-      <h2>ডাক্তার দেখানো</h2>
+      <h2>${ev ? "তথ্য ঠিক করুন" : "ডাক্তার দেখানো"}</h2>
     </div>
     <p class="note-text" style="margin-top:0">${esc(m.name)}-এর জন্য</p>
     <form id="vf">
-      <div class="field"><label for="vd">ডাক্তারের নাম *</label><input type="text" id="vd" name="doctor" required></div>
-      <div class="field"><label for="vp">কোথায় <span class="hint">(হাসপাতাল/চেম্বার, এলাকা)</span></label><input type="text" id="vp" name="place"></div>
+      <div class="field"><label for="vd">ডাক্তারের নাম *</label><input type="text" id="vd" name="doctor" value="${val("doctor")}" required></div>
+      <div class="field"><label for="vp">কোথায় <span class="hint">(হাসপাতাল/চেম্বার, এলাকা)</span></label><input type="text" id="vp" name="place" value="${val("place")}"></div>
       <div class="two">
-        <div class="field"><label for="vdt">তারিখ</label><input type="date" id="vdt" name="date" value="${todayISO()}" max="${todayISO()}"></div>
-        <div class="field"><label for="vfu">পরের তারিখ <span class="hint">(ঐচ্ছিক)</span></label><input type="date" id="vfu" name="followUp"></div>
+        <div class="field"><label for="vdt">তারিখ</label><input type="date" id="vdt" name="date" value="${esc(X.date || todayISO())}" max="${todayISO()}"></div>
+        <div class="field"><label for="vfu">পরের তারিখ <span class="hint">(ঐচ্ছিক)</span></label><input type="date" id="vfu" name="followUp" value="${val("followUp")}"></div>
       </div>
-      <div class="field"><label for="vr">কী কারণে দেখালেন</label><input type="text" id="vr" name="reason"></div>
-      <div class="field"><label for="vn">ডাক্তারের পরামর্শ/নোট</label><textarea id="vn" name="note"></textarea></div>
+      <div class="field"><label for="vr">কী কারণে দেখালেন</label><input type="text" id="vr" name="reason" value="${val("reason")}"></div>
+      <div class="field"><label for="vn">ডাক্তারের পরামর্শ/নোট</label><textarea id="vn" name="note">${val("note")}</textarea></div>
       <fieldset>
         <legend>খরচ (টাকা, ঐচ্ছিক)</legend>
-        <div class="field"><label for="vfee">ডাক্তারের ভিজিট</label><input type="number" id="vfee" name="fee" inputmode="numeric" min="0" max="10000000" step="1"></div>
-        <div class="field"><label for="vmed">ওষুধ কেনা হয়েছে (মোট টাকা)</label><input type="number" id="vmed" name="medCost" inputmode="numeric" min="0" max="10000000" step="1"></div>
-        <div class="field"><label for="vtest">পরীক্ষার খরচ</label><input type="number" id="vtest" name="testCost" inputmode="numeric" min="0" max="10000000" step="1"></div>
+        <div class="field"><label for="vfee">ডাক্তারের ভিজিট</label><input type="number" id="vfee" name="fee" value="${val("fee")}" inputmode="numeric" min="0" max="10000000" step="1"></div>
+        <div class="field"><label for="vmed">ওষুধ কেনা হয়েছে (মোট টাকা)</label><input type="number" id="vmed" name="medCost" value="${val("medCost")}" inputmode="numeric" min="0" max="10000000" step="1"></div>
+        <div class="field"><label for="vtest">পরীক্ষার খরচ</label><input type="number" id="vtest" name="testCost" value="${val("testCost")}" inputmode="numeric" min="0" max="10000000" step="1"></div>
         <div class="hint" id="vtot"></div>
       </fieldset>
       <div class="field"><label>প্রেসক্রিপশন বা রিপোর্টের ছবি <span class="hint">(সর্বোচ্চ ${bn(MAX_IMGS)}টি, ছোট করে সেভ হবে)</span></label>
         <label class="btn ghost block" style="margin:0">📷 ছবি তুলুন বা বেছে নিন<input type="file" id="vimg" accept="image/*" multiple hidden></label>
-        <div id="vprev" class="prevs"></div></div>
+        <div id="vprev" class="prevs"></div>${keep ? `<div class="hint">আগের ছবি এখন আনা যায়নি, সেগুলো যেমন আছে তেমনই থাকবে। নতুন ছবি দিলে আগেরগুলো বদলে যাবে।</div>` : ""}</div>
       <div class="err" id="verr"></div>
-      <button class="btn block" type="submit" id="vsave">সেভ করুন</button>
+      <button class="btn block" type="submit" id="vsave">${ev ? "বদলগুলো সেভ করুন" : "সেভ করুন"}</button>
     </form>`;
   const form = document.getElementById("vf");
   const prev = () => {
@@ -960,10 +971,12 @@ async function viewVisitForm(memberId) {
     totEl.textContent = t ? `মোট খরচ: ৳ ${money(t)}` : "";
   };
   for (const n of ["fee", "medCost", "testCost"]) form.elements[n].addEventListener("input", updTot);
-  visitImgHook = { remove: (i) => { images.splice(i, 1); prev(); } };
+  updTot(); prev();
+  visitImgHook = { remove: (i) => { touched = true; images.splice(i, 1); prev(); } };
   document.getElementById("vimg").onchange = async (e) => {
     const err = document.getElementById("verr");
     err.textContent = "";
+    touched = true;
     for (const f of [...e.target.files]) {
       if (images.length >= MAX_IMGS) { err.textContent = `সর্বোচ্চ ${bn(MAX_IMGS)}টি ছবি রাখা যায়।`; break; }
       try { images.push(await shrinkImage(f)); } catch (er) { err.textContent = "একটি ছবি নেওয়া যায়নি।"; }
@@ -985,12 +998,23 @@ async function viewVisitForm(memberId) {
       followUp: f.get("followUp") || "", reason: String(f.get("reason") || "").trim(),
       note: String(f.get("note") || "").trim(), images,
     };
+    const btn = document.getElementById("vsave");
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
-      await store.addVisit(memberId, v);
-      toast("সেভ হয়েছে ✔");
-      go("#visits-" + memberId);
+      if (ev) {
+        if (keep && !touched) delete v.images;
+        await store.updateVisit(memberId, vid, v);
+        toast("ঠিক করা হয়েছে ✔");
+        go("#visit-" + memberId + "." + vid);
+      } else {
+        await store.addVisit(memberId, v);
+        toast("সেভ হয়েছে ✔");
+        go("#visits-" + memberId);
+      }
     } catch (er) {
       console.error(er);
+      btn.disabled = false;
       err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন। ছবি বেশি থাকলে কম ছবি দিয়ে দেখুন।";
     }
   };

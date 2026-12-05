@@ -301,6 +301,28 @@ export async function addVisit(memberId, v) {
   }
   return ref.id;
 }
+// images না দিলে ছবি যেমন আছে তেমনই থাকে।
+export async function updateVisit(memberId, visitId, v) {
+  const { images, ...rest } = v;
+  const data = { ...rest };
+  delete data.id; delete data.createdAt;
+  if (images) data.imageCount = images.length;
+  if (!fb) {
+    const list = memVisits[memberId] || [];
+    const i = list.findIndex((x) => x.id === visitId);
+    if (i < 0) throw new Error("not found");
+    list[i] = { ...list[i], ...data, ...(images ? { images } : {}) };
+    demoVisitsSave(memVisits);
+    return;
+  }
+  if (images) {
+    const iref = fb.F.doc(fb.db, "members", memberId, "visitImages", visitId);
+    if (images.length) await fb.F.setDoc(iref, { images });
+    else await fb.F.deleteDoc(iref).catch(() => {});
+    data.images = fb.F.deleteField(); // আগের পদ্ধতির ছবি থাকলে সরাও
+  }
+  await fb.F.updateDoc(fb.F.doc(fb.db, "members", memberId, "visits", visitId), data);
+}
 export async function getVisitImages(memberId, visit) {
   if (visit.images && visit.images.length) return visit.images; // আগের পদ্ধতিতে রাখা ছবি
   if (!visit.imageCount || !fb) return [];
