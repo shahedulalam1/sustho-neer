@@ -1,6 +1,6 @@
 import * as store from "./store.js";
 import { SLOTS, MEALS, timeText, remainingDays, todayISO, buildIcs } from "./reminders.js";
-import { eddFromLmp, lmpFromEdd, progress, pregInfo, validCycle, isDate, eddFromLmpCycle, ancRows, DANGER, DANGER_NOTE, BASICS } from "./pregnancy.js";
+import { eddFromLmp, lmpFromEdd, pregInfo, validCycle, isDate, eddFromLmpCycle, ancRows, DANGER, DANGER_NOTE, BASICS } from "./pregnancy.js";
 import { visitTotal, visitFee, visitMed, visitTest, PERIODS, inPeriod, money, summarize, normName, similarGroups } from "./costs.js";
 import { MAX_ZOOM, baseScale, clampOffset, cropRect } from "./crop.js";
 import { SCHEDULE, WHEN_ORDER, buildVaxList, nextVax, careFor, CARE } from "./childcare.js";
@@ -45,8 +45,9 @@ const isChild = (dob) => { const a = ageParts(dob); return !!a && a.years < 18; 
 const MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
 function dateBn(iso) {
   if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d)) return "";
+  const mt = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+  const d = mt ? new Date(Number(mt[1]), Number(mt[2]) - 1, Number(mt[3])) : new Date(iso);
+  if (isNaN(d) || (mt && (d.getMonth() + 1 !== Number(mt[2]) || d.getDate() !== Number(mt[3])))) return "";
   const months = MONTHS;
   return `${bn(d.getDate())} ${months[d.getMonth()]} ${bn(d.getFullYear())}`;
 }
@@ -710,9 +711,10 @@ async function viewRecForm(id, typeIn) {
 
 // ---------- গর্ভাবস্থা ----------
 function pregCard(m) {
-  const p = progress(m.pregnancy.edd, todayISO());
+  const p = pregInfo(m.pregnancy, todayISO());
+  if (!p) return "";
   return `<div class="card"><h3 class="sec">🤰 গর্ভাবস্থা</h3>
-    <div class="rec-val">${bn(p.weeks)} সপ্তাহ ${bn(p.rem)} দিন · ${bn(p.trimester)}য় ত্রৈমাসিক</div>
+    <div class="rec-val">${p.notStarted ? "শুরু হয়নি" : `${bn(p.weeks)} সপ্তাহ ${bn(p.rem)} দিন · ${bn(p.trimester)}য় ত্রৈমাসিক`}</div>
     <div class="sub">প্রসবের সম্ভাব্য তারিখ ${dateBn(m.pregnancy.edd)}</div>
     <button class="link-btn" data-go="#preg-${esc(m.id)}">বিস্তারিত দেখুন →</button></div>`;
 }
@@ -720,16 +722,16 @@ function pregCard(m) {
 async function viewPreg(id, editing) {
   const m = await store.getMember(id);
   if (!m) return go("#members");
-  const pg = m.pregnancy && m.pregnancy.edd ? m.pregnancy : null;
   const today = todayISO();
-  const pi = pregInfo(pg, today);
+  const pi = m.pregnancy ? pregInfo(m.pregnancy, today) : null;
+  const pg = pi ? m.pregnancy : null; // তথ্য অসম্পূর্ণ বা ভাঙা হলে নতুন করে শুরুর ফর্ম
   if (!pg || editing) {
     $app.innerHTML = `
       ${profileTop(m, "preg")}
       <form id="pgf" class="card">
         <h3 class="sec">${pg ? "তারিখ বদলান" : "গর্ভাবস্থা শুরু করুন"}</h3>
         <div class="field"><label for="plmp">শেষ মাসিকের প্রথম দিন</label><input type="date" id="plmp" name="lmp" value="${pi && pi.lmpEntered ? esc(pi.lmp) : ""}" max="${today}"></div>
-        <div class="field"><label for="pcyc">মাসিক চক্র কত দিনের? <span class="hint">(ঐচ্ছিক, ২১–৪৫)</span></label><input type="number" id="pcyc" name="cycle" inputmode="numeric" min="21" max="45" step="1" value="${pi && pi.lmpEntered && !pi.cycleAssumed ? esc(pi.cycleLen) : ""}" placeholder="খালি রাখলে ২৮ দিন ধরা হবে"></div>
+        <div class="field"><label for="pcyc">মাসিক চক্র কত দিনের? <span class="hint">(ঐচ্ছিক, ২১–৪৫; কয়েক মাসের গড় হলে ২৯.৫ এর মতো লিখতে পারেন)</span></label><input type="number" id="pcyc" name="cycle" inputmode="decimal" min="21" max="45" step="0.1" value="${pg && pg.cycle != null && pi && pi.lmpEntered ? esc(pg.cycle) : ""}" placeholder="খালি রাখলে ২৮ দিন ধরা হবে"></div>
         <label class="check"><input type="checkbox" name="irregular" ${pg && pg.irregular ? "checked" : ""}> মাসিক অনিয়মিত</label>
         <div class="field"><label for="pedd">অথবা ডাক্তারের দেওয়া প্রসবের সম্ভাব্য তারিখ <span class="hint">(থাকলে এটাই ধরা হবে)</span></label><input type="date" id="pedd" name="edd" value="${pg && !(pi && pi.lmpEntered) ? esc(pg.edd) : ""}"></div>
         <div class="err" id="perr"></div>
@@ -748,10 +750,11 @@ async function viewPreg(id, editing) {
       if (!edd && !lmp) { err.textContent = "একটি তারিখ দিন।"; return; }
       if (edd && !isDate(edd)) { err.textContent = "প্রসবের তারিখটি ঠিক নয়।"; return; }
       if (!edd && !isDate(lmp)) { err.textContent = "শেষ মাসিকের তারিখটি ঠিক নয়।"; return; }
-      if (!edd && cycleRaw && !validCycle(cycleRaw)) { err.textContent = "চক্র ২১ থেকে ৪৫ দিনের মধ্যে হতে হবে।"; return; }
+      if (!edd && lmp > today) { err.textContent = "শেষ মাসিকের তারিখ আজকের পরে হতে পারে না।"; return; }
+      if (!edd && cycleRaw && validCycle(cycleRaw) == null) { err.textContent = "চক্র ২১ থেকে ৪৫ দিনের মধ্যে হতে হবে (দশমিকের পরে ১ ঘর পর্যন্ত)।"; return; }
       const cycle = !edd && cycleRaw ? validCycle(cycleRaw) : null;
       if (!edd) edd = eddFromLmpCycle(lmp, cycle);
-      const p = progress(edd, today);
+      const p = pregInfo({ edd, lmp: f.get("edd") ? null : lmp, cycle }, today);
       if (p.days < 0 || p.days > 301) { err.textContent = "তারিখটি ঠিক মনে হচ্ছে না (বর্তমান গর্ভাবস্থার জন্য ০–৪৩ সপ্তাহের মধ্যে হতে হবে)।"; return; }
       document.getElementById("psave").disabled = true;
       try {
@@ -762,11 +765,10 @@ async function viewPreg(id, editing) {
     };
     return;
   }
-  const rows = ancRows(pg.edd, pg.done, today);
+  const rows = ancRows(pg.edd, pg.done, today, pi.base);
   const CH = { done: "ok", late: "", soon: "warn", later: "soft" };
   const TX = { done: "✔ হয়েছে", late: "সময় পেরিয়েছে", soon: "শিগগির", later: "আসছে" };
   const ORD = ["", "১ম", "২য়", "৩য়", "৪র্থ", "৫ম", "৬ষ্ঠ", "৭ম", "৮ম", "৯ম"];
-  const est = pi.lmpEntered ? "" : ` <span class="chip soft">আনুমানিক</span>`;
   const main = pi.notStarted
     ? `<div class="sub">এখন</div><div class="rec-big">শুরু হয়নি</div><div class="sub">শেষ মাসিকের তারিখ আজকের পরে হতে পারে না। তারিখ ঠিক করুন।</div>`
     : `<div class="sub">এখন</div>
@@ -779,19 +781,25 @@ async function viewPreg(id, editing) {
     ${profileTop(m, "preg")}
     ${demoBanner()}
     <div class="card">${main}</div>
-    <h3 class="sec">মাসিকের তারিখ${est}</h3>
+    <h3 class="sec">মাসিকের তারিখ${pi.datesEstimated ? ` <span class="chip soft">আনুমানিক</span>` : ""}</h3>
     <div class="grid2">
-      <div class="stat"><div class="lbl">শেষ মাসিকের প্রথম দিন (LMP)</div><div class="val sm">${dateBn(pi.lmp)}</div></div>
-      <div class="stat"><div class="lbl">মাসিক চক্র</div><div class="val sm">${bn(pi.cycleLen)} দিন</div><div class="meta">${pi.cycleAssumed ? "ধরে নেওয়া হয়েছে" : "আপনার দেওয়া"}</div></div>
-      <div class="stat"><div class="lbl">পরবর্তী মাসিকের সম্ভাব্য তারিখ</div><div class="val sm">${dateBn(pi.expected)}</div></div>
-      <div class="stat"><div class="lbl">মাসিক বন্ধের প্রথম দিন</div><div class="val sm">${dateBn(pi.missed)}</div></div>
+      <div class="stat"><div class="lbl">শেষ মাসিকের প্রথম দিন (LMP)</div>${pi.lmpEntered
+        ? `<div class="val sm">${dateBn(pi.lmp)}</div><div class="meta">আপনার দেওয়া</div>`
+        : `<div class="val sm">জানা নেই</div><div class="meta">দেওয়া হয়নি</div>`}</div>
+      <div class="stat"><div class="lbl">মাসিক চক্র</div>${pi.lmpEntered
+        ? `<div class="val sm">${bn(pi.cycle)} দিন</div><div class="meta">${pi.cycleAssumed ? "ধরে নেওয়া হয়েছে, আপনার দেওয়া নয়" : pi.rounded ? `আপনার দেওয়া · তারিখের হিসাবে ${bn(pi.cycleUsed)} দিন ধরা` : "আপনার দেওয়া"}</div>`
+        : `<div class="val sm">জানা নেই</div>`}</div>
+      <div class="stat"><div class="lbl">পরবর্তী মাসিকের সম্ভাব্য তারিখ</div>${pi.expected ? `<div class="val sm">${dateBn(pi.expected)}</div>` : `<div class="val sm">পাওয়া যায়নি</div>`}</div>
+      <div class="stat"><div class="lbl">মাসিক বন্ধের প্রথম দিন</div>${pi.missed ? `<div class="val sm">${dateBn(pi.missed)}</div>` : `<div class="val sm">পাওয়া যায়নি</div>`}</div>
     </div>
-    ${pi.lmpEntered ? "" : `<p class="note-text">শেষ মাসিকের তারিখ দেওয়া নেই, তাই এই তারিখগুলো প্রসবের তারিখ থেকে ২৮ দিনের চক্র ধরে আনুমানিক বের করা। আসল তারিখ জানা থাকলে “তারিখ বদলান” থেকে দিন।</p>`}
+    ${pi.lmpEntered
+      ? `<p class="note-text">${pi.datesEstimated ? "চক্র ধরে নেওয়া, অনিয়মিত বা গড় হওয়ায় এই দুই তারিখ আনুমানিক। " : ""}মাসিক বন্ধের তারিখ গর্ভাবস্থার প্রমাণ নয়, ডাক্তারের পরীক্ষাই নির্ভরযোগ্য।</p>`
+      : `<p class="note-text">শুধু প্রসবের সম্ভাব্য তারিখ দেওয়া আছে, আসল শেষ মাসিকের তারিখ নেই। তাই সপ্তাহ-দিন ঐ তারিখ থেকে ২৮০ দিন পিছিয়ে আনুমানিক শুরু (${dateBn(pi.base)}) ধরে হিসাব করা, এটি আপনার মাসিকের তারিখ নয়। আসল তারিখ জানা থাকলে “তারিখ বদলান” থেকে দিন।</p>`}
     <div class="card" style="margin-top:12px">
       <div class="sub">সম্ভাব্য প্রসবের তারিখ</div>
       <div class="rec-big" style="color:var(--brand-dark)">${dateBn(pi.edd)}</div>
       <div class="sub">${pi.overdue ? `${bn(-pi.left)} দিন পেরিয়েছে, ডাক্তারকে জানান` : `আর ${bn(pi.left)} দিন বাকি`} · এটি আনুমানিক, প্রসব এই দিনেই হবে এমন নিশ্চিত নয়</div>
-      ${pi.adjusted ? `<div class="hint">চক্র ২৮ দিন নয় বলে সম্ভাব্য তারিখ ও সপ্তাহ ${bn(Math.abs(pi.cycleLen - 28))} দিন ${pi.cycleLen > 28 ? "পিছিয়ে" : "এগিয়ে"} ধরা হয়েছে।</div>` : ""}
+      ${pi.shift ? `<div class="hint">সপ্তাহ-দিন আসল শেষ মাসিক থেকে গোনা। চক্র ২৮ দিন নয় বলে শুধু সম্ভাব্য প্রসবের তারিখ ${bn(Math.abs(pi.shift))} দিন ${pi.shift > 0 ? "পিছিয়ে" : "এগিয়ে"} ধরা হয়েছে।</div>` : ""}
       ${pi.irregular ? `<div class="hint" style="color:var(--red)">মাসিক অনিয়মিত হলে শেষ মাসিক থেকে হিসাব করা তারিখ কম নির্ভরযোগ্য। আলট্রাসাউন্ডে ডাক্তারের দেওয়া তারিখ নিন।</div>` : ""}
       <div class="hint">গর্ভকালীন মাস হিসাব: ৪০ সপ্তাহকে ৯ সমান ভাগে ভাগ (প্রতি মাস প্রায় ৩১ দিন), ক্যালেন্ডারের মাস নয়।</div>
       <button class="link-btn" data-go="#editpreg-${esc(id)}">তারিখ বদলান</button>
