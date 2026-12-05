@@ -46,3 +46,23 @@ export function summarize(rows) {
   const sorted = (m, byKey) => [...m.entries()].map(([k, e]) => ({ key: k, ...e })).sort(byKey ? (a, b) => b.key.localeCompare(a.key) : (a, b) => b.total - a.total);
   return { ...sum, members: sorted(sum.byMember), doctors: sorted(sum.byDoctor), months: sorted(sum.byMonth, true) };
 }
+
+// ---------- ডাক্তারের নাম মেলানো (শুধু পরামর্শ; এক করতে ব্যবহারকারীর নিশ্চিতকরণ লাগে) ----------
+const TITLES = new Set(["ডাঃ", "ডা", "ডাক্তার", "dr", "prof", "প্রফেসর"]);
+export function normName(s) {
+  return String(s || "").toLowerCase().replace(/[.:,()\-]/g, " ").split(/\s+/).filter((t) => t && !TITLES.has(t)).join(" ");
+}
+// names: [নাম, ...] (পুনরাবৃত্তিসহ) → [{ norm, variants: [{name, n}] }]; যেসব নাম লেখায় আলাদা কিন্তু উপাধি বাদে একই
+export function similarGroups(names) {
+  const by = new Map();
+  for (const raw of names) {
+    const name = String(raw || "").trim();
+    const norm = normName(name);
+    if (!norm) continue;
+    const g = by.get(norm) || new Map();
+    g.set(name, (g.get(name) || 0) + 1);
+    by.set(norm, g);
+  }
+  return [...by.entries()].filter(([, g]) => g.size > 1)
+    .map(([norm, g]) => ({ norm, variants: [...g.entries()].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n) }));
+}

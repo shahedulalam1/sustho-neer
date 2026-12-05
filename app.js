@@ -1,7 +1,7 @@
 import * as store from "./store.js";
 import { SLOTS, MEALS, timeText, remainingDays, todayISO, buildIcs } from "./reminders.js";
 import { eddFromLmp, lmpFromEdd, progress, ancRows, DANGER, DANGER_NOTE, BASICS } from "./pregnancy.js";
-import { visitTotal, visitFee, visitMed, visitTest, PERIODS, inPeriod, money, summarize } from "./costs.js";
+import { visitTotal, visitFee, visitMed, visitTest, PERIODS, inPeriod, money, summarize, normName, similarGroups } from "./costs.js";
 import { SCHEDULE, WHEN_ORDER, buildVaxList, nextVax, careFor, CARE } from "./childcare.js";
 import { UNIT_LABEL, SUGAR_CTX, bpStatus, sugarStatus, sortAsc, readingText, readingStatus, chartSvg } from "./health.js";
 
@@ -1075,6 +1075,10 @@ async function viewCosts() {
 }
 
 // ---------- ডাক্তার খোঁজা ও আমাদের ডাক্তার ----------
+let docSuggest = [];
+const DOC_HIDE_KEY = "sn_docsep_v1";
+function docHidden() { try { return JSON.parse(localStorage.getItem(DOC_HIDE_KEY) || "[]"); } catch (e) { return []; } }
+function docHide(norm) { try { localStorage.setItem(DOC_HIDE_KEY, JSON.stringify([...docHidden(), norm])); } catch (e) {} }
 const SPECIALTIES = ["মেডিসিন", "ডায়াবেটিস ও হরমোন", "হৃদরোগ", "শিশু", "গাইনি", "চোখ", "নাক-কান-গলা", "হাড় ও জোড়া", "চর্ম", "দাঁত", "স্নায়ু (নিউরো)", "কিডনি"];
 async function viewDoctors() {
   const members = (await store.listMembers()).filter((m) => !m.archived);
@@ -1091,11 +1095,21 @@ async function viewDoctors() {
     }
   }
   const mine = [...docs.values()].sort((a, b) => b.n - a.n || b.last.localeCompare(a.last));
+  const allNames = [];
+  for (const d of docs.values()) for (let i = 0; i < d.n; i++) allNames.push(d.doctor);
+  const hidden = docHidden();
+  docSuggest = similarGroups(allNames).filter((g) => !hidden.includes(g.norm));
   $app.innerHTML = `
     <div class="topbar">
       <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
       <h2>ডাক্তার</h2>
     </div>
+    ${docSuggest.map((g, gi) => `<div class="card" style="background:var(--amber-soft)">
+      <div class="med-name">একই ডাক্তার হতে পারে?</div>
+      <div class="sub">এই নামগুলো প্রায় একই। একই ডাক্তার হলে একটি নাম বেছে নিন, সব ভিজিটে সেই নাম বসে যাবে।</div>
+      ${g.variants.map((x, vi) => `<button class="btn ghost block" style="margin-top:8px" data-act="merge-doc" data-g="${gi}" data-v="${vi}">“${esc(x.name)}” নামে এক করুন (${bn(x.n)} বার)</button>`).join("")}
+      <button class="link-btn" data-act="split-doc" data-g="${gi}">না, এরা আলাদা ডাক্তার</button>
+    </div>`).join("")}
     <h3 class="sec">আমাদের ডাক্তার</h3>
     ${mine.length ? mine.map((d) => `<div class="card">
         <div class="med-name">${esc(d.doctor)}</div>
@@ -1338,6 +1352,31 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (act === "rm-img") { if (visitImgHook) visitImgHook.remove(Number(t.dataset.i)); return; }
+  if (act === "split-doc") {
+    const g = docSuggest[Number(t.dataset.g)];
+    if (g) { docHide(g.norm); render(); }
+    return;
+  }
+  if (act === "merge-doc") {
+    const g = docSuggest[Number(t.dataset.g)];
+    const target = g && g.variants[Number(t.dataset.v)];
+    if (!target) return;
+    if (!confirm(`“${target.name}” নামে সব ভিজিট এক করবেন? অন্য নামগুলো এই নামে বদলে যাবে।`)) return;
+    t.disabled = true;
+    try {
+      let n = 0;
+      for (const m of await store.listMembers()) {
+        for (const v of await store.listVisits(m.id)) {
+          if (v.doctor && normName(v.doctor) === g.norm && v.doctor.trim() !== target.name) {
+            await store.updateVisit(m.id, v.id, { doctor: target.name }); n++;
+          }
+        }
+      }
+      toast(`${bn(n)}টি ভিজিটে নাম এক করা হয়েছে ✔`);
+    } catch (er) { console.error(er); toast("সব বদলানো যায়নি, আবার চেষ্টা করুন"); }
+    render();
+    return;
+  }
   if (act === "del-visit") {
     if (confirm("এই তথ্য ও ছবি মুছে ফেলবেন? আর ফেরানো যাবে না।")) {
       await store.deleteVisit(t.dataset.mem, t.dataset.id); toast("মুছে ফেলা হয়েছে"); go("#visits-" + t.dataset.mem);
