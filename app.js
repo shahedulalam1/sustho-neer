@@ -196,7 +196,7 @@ async function render() {
   const page = i < 0 ? h : h.slice(0, i);
   const id = i < 0 ? "" : h.slice(i + 1);
   const authed = session.demo || !!session.user;
-  updateNav(page, authed && !["add", "edit", "addmed", "editmed", "addrec", "addvisit", "editvisit", "givevax", "addvax", "editpreg"].includes(page));
+  updateNav(page, authed && !["add", "edit", "addmed", "editmed", "addrec", "addvisit", "editvisit", "givevax", "addvax", "editpreg", "delivered"].includes(page));
   if (!authed) return viewLogin();
   try {
     if (!page) return viewWelcome();
@@ -211,6 +211,7 @@ async function render() {
     if (page === "addrec") { const [rid, type] = id.split("."); return await viewRecForm(rid, type); }
     if (page === "preg") return await viewPreg(id, false);
     if (page === "editpreg") return await viewPreg(id, true);
+    if (page === "delivered") return await viewDelivered(id);
     if (page === "vax") return await viewVax(id);
     if (page === "givevax") { const [mid, key] = id.split("."); return await viewGiveVax(mid, key); }
     if (page === "addvax") return await viewAddVax(id);
@@ -715,9 +716,60 @@ function pregCard(m) {
   const p = pregInfo(m.pregnancy, todayISO());
   if (!p) return "";
   return `<div class="card"><h3 class="sec">🤰 গর্ভাবস্থা</h3>
-    <div class="rec-val">${p.notStarted ? "শুরু হয়নি" : `${bn(p.weeks)} সপ্তাহ ${bn(p.rem)} দিন · ${bn(p.trimester)}য় ত্রৈমাসিক`}</div>
-    <div class="sub">প্রসবের সম্ভাব্য তারিখ ${dateBn(m.pregnancy.edd)}</div>
+    <div class="rec-val">${p.delivered ? `👶 প্রসব হয়েছে · ${dateBn(p.delivered)}` : p.notStarted ? "শুরু হয়নি" : `${bn(p.weeks)} সপ্তাহ ${bn(p.rem)} দিন · ${bn(p.trimester)}য় ত্রৈমাসিক`}</div>
+    ${p.delivered ? `<div class="sub">${bn(p.sinceBirth)} দিন আগে</div>` : `<div class="sub">প্রসবের সম্ভাব্য তারিখ ${dateBn(m.pregnancy.edd)}</div>`}
     <button class="link-btn" data-go="#preg-${esc(m.id)}">বিস্তারিত দেখুন →</button></div>`;
+}
+
+function postpartumCard(pi, actual) {
+  return `<div class="card">
+      <h3 class="sec">🌙 প্রসবের পর মাসিক</h3>
+      <div class="sub">${actual ? `প্রসবের আসল তারিখ (${dateBn(pi.delivered)}) থেকে আনুমানিক হিসাব:` : `গর্ভধারণ নিশ্চিত হওয়ায় পরের মাসিক প্রসবের পরেই হবে। প্রসবের সম্ভাব্য তারিখ (${dateBn(pi.edd)}) ধরে আনুমানিক হিসাব:`}</div>
+      <div class="row"><span class="k">বুকের দুধ না খাওয়ালে<br><span class="hint">প্রথম ডিম্বস্ফুটন (এর কাছাকাছি মাসিক)</span></span><span class="v">${monthYear(pi.after.noFeed[0])} – ${monthYear(pi.after.noFeed[1])}</span></div>
+      <div class="row"><span class="k">বুকের দুধ খাওয়ালে<br><span class="hint">প্রথম মাসিক</span></span><span class="v">${monthYear(pi.after.feed[0])} – ${monthYear(pi.after.feed[1])}</span></div>
+      <p class="note-text" style="margin-bottom:0">এটি গবেষণার গড় থেকে করা মোটামুটি আন্দাজ, প্রত্যেকের ক্ষেত্রে আলাদা হয়। বুকের দুধ খাওয়ালেও আবার গর্ভধারণ হতে পারে, তাই জন্মনিয়ন্ত্রণ নিয়ে ডাক্তারের সঙ্গে কথা বলুন।${actual ? "" : " প্রসব আগে-পরে হলে এই সময়ও সরবে; প্রসবের পর আসল তারিখ লিখে রাখলে হিসাব ঠিক হবে।"}</p>
+    </div>`;
+}
+
+async function viewDelivered(id) {
+  const m = await store.getMember(id);
+  const today = todayISO();
+  const pi = m && m.pregnancy ? pregInfo(m.pregnancy, today) : null;
+  if (!pi) return go("#preg-" + id);
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
+      <h2>প্রসবের তারিখ</h2>
+    </div>
+    <p class="note-text" style="margin-top:0">${esc(m.name)}-এর জন্য</p>
+    <form id="dlf" class="card">
+      <div class="field"><label for="dldt">প্রসব কবে হয়েছে?</label><input type="date" id="dldt" name="delivered" value="${esc(pi.delivered || today)}" min="${esc(pi.base)}" max="${today}"></div>
+      <div class="err" id="dlerr"></div>
+      <button class="btn block" type="submit" id="dlsave">সেভ করুন</button>
+      ${pi.delivered ? `<button class="btn ghost block" type="button" id="dlundo" style="margin-top:10px">ভুল হয়েছে, প্রসবের তারিখ মুছুন</button>` : ""}
+    </form>
+    <p class="note-text">তারিখ লিখে রাখলে প্রসবের পর মাসিকের আনুমানিক সময় এই আসল তারিখ থেকে হিসাব হবে। এতে আপনার আগের কোনো তথ্য মোছে না।</p>`;
+  const save = async (value) => {
+    const btn = document.getElementById("dlsave");
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      await store.saveMember({ id, pregnancy: { ...m.pregnancy, delivered: value } });
+      toast("সেভ হয়েছে ✔");
+      go("#preg-" + id);
+    } catch (er) { console.error(er); btn.disabled = false; document.getElementById("dlerr").textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+  };
+  document.getElementById("dlf").onsubmit = (e) => {
+    e.preventDefault();
+    const v = String(new FormData(document.getElementById("dlf")).get("delivered") || "");
+    const err = document.getElementById("dlerr");
+    if (!isDate(v)) { err.textContent = "তারিখটি ঠিক নয়।"; return; }
+    if (v > today) { err.textContent = "প্রসবের তারিখ আজকের পরে হতে পারে না।"; return; }
+    if (v < pi.base) { err.textContent = "প্রসবের তারিখ গর্ভাবস্থা শুরুর আগে হতে পারে না।"; return; }
+    save(v);
+  };
+  const undo = document.getElementById("dlundo");
+  if (undo) undo.onclick = () => { if (confirm("প্রসবের তারিখ মুছে গর্ভাবস্থার পাতায় ফিরবেন?")) save(null); };
 }
 
 async function viewPreg(id, editing) {
@@ -772,6 +824,22 @@ async function viewPreg(id, editing) {
     };
     return;
   }
+  if (pi.delivered) {
+    $app.innerHTML = `
+      ${profileTop(m, "preg")}
+      ${demoBanner()}
+      <div class="card">
+        <div class="sub">👶 প্রসব হয়েছে</div>
+        <div class="rec-big">${dateBn(pi.delivered)}</div>
+        <div class="sub">${bn(pi.sinceBirth)} দিন আগে · প্রসবের সময় গর্ভকালীন বয়স ${bn(pi.deliveredWeeks)} সপ্তাহ ${bn(pi.deliveredRem)} দিন</div>
+        <button class="link-btn" data-go="#delivered-${esc(id)}">প্রসবের তারিখ বদলান</button>
+      </div>
+      ${postpartumCard(pi, true)}
+      <p class="note-text">নবজাতকের জন্য “নতুন সদস্য” যোগ করে টিকা ও বৃদ্ধির হিসাব রাখতে পারেন।</p>
+      <button class="btn danger block" data-act="preg-end" data-mem="${esc(id)}">গর্ভাবস্থার তথ্য মুছে ফেলুন</button>
+      <p class="note-text">এটি সাধারণ তথ্য, ডাক্তারের পরামর্শের বিকল্প নয়।</p>`;
+    return;
+  }
   const rows = ancRows(pg.edd, pg.done, today, pi.base);
   const CH = { done: "ok", late: "", soon: "warn", later: "soft" };
   const TX = { done: "✔ হয়েছে", late: "সময় পেরিয়েছে", soon: "শিগগির", later: "আসছে" };
@@ -812,13 +880,7 @@ async function viewPreg(id, editing) {
       <div class="hint">গর্ভকালীন মাস হিসাব: ৪০ সপ্তাহকে ৯ সমান ভাগে ভাগ (প্রতি মাস প্রায় ৩১ দিন), ক্যালেন্ডারের মাস নয়।</div>
       <button class="link-btn" data-go="#editpreg-${esc(id)}">তারিখ বদলান</button>
     </div>
-    <div class="card">
-      <h3 class="sec">🌙 প্রসবের পর মাসিক</h3>
-      <div class="sub">গর্ভধারণ নিশ্চিত হওয়ায় পরের মাসিক প্রসবের পরেই হবে। প্রসবের সম্ভাব্য তারিখ (${dateBn(pi.edd)}) ধরে আনুমানিক হিসাব:</div>
-      <div class="row"><span class="k">বুকের দুধ না খাওয়ালে<br><span class="hint">প্রথম ডিম্বস্ফুটন (এর কাছাকাছি মাসিক)</span></span><span class="v">${monthYear(pi.after.noFeed[0])} – ${monthYear(pi.after.noFeed[1])}</span></div>
-      <div class="row"><span class="k">বুকের দুধ খাওয়ালে<br><span class="hint">প্রথম মাসিক</span></span><span class="v">${monthYear(pi.after.feed[0])} – ${monthYear(pi.after.feed[1])}</span></div>
-      <p class="note-text" style="margin-bottom:0">এটি গবেষণার গড় থেকে করা মোটামুটি আন্দাজ, প্রত্যেকের ক্ষেত্রে আলাদা হয়। বুকের দুধ খাওয়ালেও আবার গর্ভধারণ হতে পারে, তাই জন্মনিয়ন্ত্রণ নিয়ে ডাক্তারের সঙ্গে কথা বলুন। প্রসব আগে-পরে হলে এই সময়ও সরবে।</p>
-    </div>
+    ${postpartumCard(pi, false)}
     <div class="card" style="border:2px solid var(--red);background:var(--red-soft)">
       <h3 class="sec" style="color:var(--red)">🚨 এই লক্ষণ দেখলেই ডাক্তারের কাছে</h3>
       <ul class="care">${DANGER.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
@@ -835,7 +897,8 @@ async function viewPreg(id, editing) {
     </div>
     <div class="card"><h3 class="sec">ছোট কিন্তু জরুরি</h3><ul class="care">${BASICS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>
     <button class="btn ghost block" data-go="#addvisit-${esc(id)}" style="margin-bottom:12px">🩺 ডাক্তার দেখানো লিখে রাখুন</button>
-    <button class="btn danger block" data-act="preg-end" data-mem="${esc(id)}">প্রসব হয়েছে বা গর্ভাবস্থা শেষ</button>
+    <button class="btn block" data-go="#delivered-${esc(id)}" style="margin-bottom:12px">👶 প্রসব হয়েছে, তারিখ লিখে রাখুন</button>
+    <button class="btn danger block" data-act="preg-end" data-mem="${esc(id)}">গর্ভাবস্থা শেষ, তথ্য মুছে ফেলুন</button>
     <p class="note-text">এটি সাধারণ তথ্য, ডাক্তারের পরামর্শের বিকল্প নয়।</p>`;
 }
 

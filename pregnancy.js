@@ -62,7 +62,13 @@ export function pregInfo(pg, today) {
   const rounded = cycle != null && cycle !== Math.round(cycle);
   const irregular = pg.irregular === true || (cycle != null && (cycle < 24 || cycle > 35));
   const expected = lmpEntered ? addDays(pg.lmp, used) : null;
+  // আসল প্রসবের তারিখ (ঐচ্ছিক, পরে লেখা): গণনার শুরুর পরে এবং আজকের মধ্যে হলেই ধরা হয়
+  const delivered = isDate(pg.delivered) && diff(base, pg.delivered) >= 0 && diff(pg.delivered, today) >= 0 ? pg.delivered : null;
+  const ref = delivered || pg.edd; // প্রসবের পর মাসিকের হিসাব আসল তারিখ থেকে, না থাকলে সম্ভাব্য তারিখ থেকে
+  const bd = delivered ? diff(base, delivered) : 0;
   return {
+    delivered, deliveredWeeks: Math.floor(bd / 7), deliveredRem: bd % 7, sinceBirth: delivered ? diff(delivered, today) : 0,
+    afterBase: ref,
     notStarted: days < 0, days, weeks, rem: days < 0 ? 0 : days % 7,
     month: days < 0 ? 0 : Math.min(9, Math.floor(days / MONTH_DAYS) + 1),
     trimester: weeks < 14 ? 1 : weeks < 28 ? 2 : 3,
@@ -72,8 +78,8 @@ export function pregInfo(pg, today) {
     cycle: lmpEntered ? (cycle ?? 28) : null, cycleUsed: used, cycleAssumed, rounded,
     expected, missed: expected ? addDays(expected, 1) : null,
     after: {
-      noFeed: [addDays(pg.edd, POSTPARTUM.noFeed[0]), addDays(pg.edd, POSTPARTUM.noFeed[1])],
-      feed: [addDays(pg.edd, POSTPARTUM.feed[0]), addDays(pg.edd, POSTPARTUM.feed[1])],
+      noFeed: [addDays(ref, POSTPARTUM.noFeed[0]), addDays(ref, POSTPARTUM.noFeed[1])],
+      feed: [addDays(ref, POSTPARTUM.feed[0]), addDays(ref, POSTPARTUM.feed[1])],
     },
     shift: lmpEntered ? used - 28 : 0, // সম্ভাব্য প্রসবের তারিখ ২৮ দিনের চক্রের তুলনায় কত দিন সরেছে
     datesEstimated: lmpEntered && (cycleAssumed || irregular || rounded),
