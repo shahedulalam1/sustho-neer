@@ -2,6 +2,7 @@ import * as store from "./store.js";
 import { SLOTS, MEALS, timeText, remainingDays, todayISO, buildIcs } from "./reminders.js";
 import { eddFromLmp, lmpFromEdd, pregInfo, validCycle, isDate, eddFromLmpCycle, ancRows, DANGER, DANGER_NOTE, BASICS } from "./pregnancy.js";
 import { visitTotal, visitFee, visitMed, visitTest, PERIODS, inPeriod, money, summarize, normName, similarGroups } from "./costs.js";
+import { predict, validatePeriod, startPregnancy, pregState, sortPeriods, TEST_LABEL, REGULAR_RANGE } from "./periods.js";
 import { MAX_ZOOM, baseScale, clampOffset, cropRect } from "./crop.js";
 import { SCHEDULE, WHEN_ORDER, buildVaxList, nextVax, careFor, CARE } from "./childcare.js";
 import { UNIT_LABEL, SUGAR_CTX, bpStatus, sugarStatus, sortAsc, readingText, readingStatus, chartSvg } from "./health.js";
@@ -196,7 +197,7 @@ async function render() {
   const page = i < 0 ? h : h.slice(0, i);
   const id = i < 0 ? "" : h.slice(i + 1);
   const authed = session.demo || !!session.user;
-  updateNav(page, authed && !["add", "edit", "addmed", "editmed", "addrec", "addvisit", "editvisit", "givevax", "addvax", "editpreg", "delivered"].includes(page));
+  updateNav(page, authed && !["add", "edit", "addmed", "editmed", "addrec", "addvisit", "editvisit", "givevax", "addvax", "editpreg", "delivered", "addperiod", "editperiod", "startpreg"].includes(page));
   if (!authed) return viewLogin();
   try {
     if (!page) return viewWelcome();
@@ -212,6 +213,10 @@ async function render() {
     if (page === "preg") return await viewPreg(id, false);
     if (page === "editpreg") return await viewPreg(id, true);
     if (page === "delivered") return await viewDelivered(id);
+    if (page === "period") return await viewPeriod(id);
+    if (page === "addperiod") return await viewPeriodForm(id);
+    if (page === "editperiod") { const [mid, ps] = id.split("."); return await viewPeriodForm(mid, ps); }
+    if (page === "startpreg") return await viewStartPreg(id);
     if (page === "vax") return await viewVax(id);
     if (page === "givevax") { const [mid, key] = id.split("."); return await viewGiveVax(mid, key); }
     if (page === "addvax") return await viewAddVax(id);
@@ -361,6 +366,7 @@ function profileTop(m, active) {
       ${tab("records", "রেকর্ড", `#records-${esc(m.id)}.${child ? "weight" : "bp"}`)}
       ${child ? tab("vax", "টিকা", `#vax-${esc(m.id)}`) : ""}
       ${child ? tab("care", "যত্ন", `#care-${esc(m.id)}`) : ""}
+      ${!child && m.gender === "নারী" ? tab("period", "মাসিক", `#period-${esc(m.id)}`) : ""}
       ${!child && m.gender === "নারী" ? tab("preg", "গর্ভাবস্থা", `#preg-${esc(m.id)}`) : ""}
       ${tab("visits", "চিকিৎসা", `#visits-${esc(m.id)}`)}
     </div>`;
@@ -719,6 +725,206 @@ function pregCard(m) {
     <div class="rec-val">${p.delivered ? `👶 প্রসব হয়েছে · ${dateBn(p.delivered)}` : p.notStarted ? "শুরু হয়নি" : `${bn(p.weeks)} সপ্তাহ ${bn(p.rem)} দিন · ${bn(p.trimester)}য় ত্রৈমাসিক`}</div>
     ${p.delivered ? `<div class="sub">${bn(p.sinceBirth)} দিন আগে</div>` : `<div class="sub">প্রসবের সম্ভাব্য তারিখ ${dateBn(m.pregnancy.edd)}</div>`}
     <button class="link-btn" data-go="#preg-${esc(m.id)}">বিস্তারিত দেখুন →</button></div>`;
+}
+
+
+// ---------- মাসিক ট্র্যাকার ----------
+// গর্ভাবস্থার তথ্য (pregnancy) এখানে শুধু পড়া হয়। মাসিকের রেকর্ড ও periodSettings আলাদা জায়গায় থাকে।
+const FLAG_TXT = { irregular: "অনিয়মিত", gap: "বড় ফাঁক, গড়ে ধরা হয়নি", pregnancy: "গর্ভাবস্থার ব্যবধান, গড়ে ধরা হয়নি" };
+async function loadPeriodData(id) {
+  const m = await store.getMember(id);
+  if (!m || m.gender !== "নারী" || isChild(m.dob)) return null;
+  const records = await store.listPeriods(id);
+  const today = todayISO();
+  const settings = m.periodSettings || {};
+  return { m, records, today, settings, P: predict({ records, settings, pregnancy: m.pregnancy, today }) };
+}
+async function savePeriodSettings(m, patch) {
+  await store.saveMember({ id: m.id, periodSettings: { ...(m.periodSettings || {}), ...patch } });
+}
+
+async function viewPeriod(id) {
+  const d = await loadPeriodData(id);
+  if (!d) return go("#members");
+  const { m, records, today, settings, P } = d;
+  const ps = P.ps;
+  const sorted = sortPeriods(records);
+  const cyc = new Map(P.cycles.map((c) => [c.to, c]));
+  let top = "";
+  if (P.state === "paused") {
+    top = `<div class="card" style="border:2px solid var(--brand)"><div class="med-name">🤰 গর্ভাবস্থা চলছে</div>
+      <div class="sub">মাসিকের পূর্বাভাস ও মিসড-পিরিয়ড সতর্কতা বন্ধ আছে। আগের ইতিহাস নিচে আছে, চাইলে গর্ভাবস্থা শুরুর আগের রেকর্ড যোগ বা ঠিক করতে পারেন।</div>
+      <button class="link-btn" data-go="#preg-${esc(id)}">গর্ভাবস্থার পাতা →</button></div>`;
+  } else if (P.state === "empty") {
+    top = `<div class="card soon">এখনো কোনো মাসিকের তারিখ লেখা নেই। প্রতিবার মাসিক শুরুর প্রথম দিনটি লিখে রাখলে অ্যাপ চক্র ও পরের তারিখ আন্দাজ করে দেবে।</div>`;
+  } else if (P.state === "postpartum") {
+    top = `<div class="card" style="border:2px solid var(--brand)"><div class="med-name">👶 প্রসব হয়েছে (${dateBn(P.delivered)})</div>
+      <div class="sub">প্রসবের পর আসল মাসিক শুরু হলে তার প্রথম দিনের তারিখ লিখুন। তখনই ট্র্যাকার আবার চালু হবে। অনুমানে নিজে থেকে কিছু শুরু হয় না।</div></div>`;
+  } else if (P.state === "insufficient") {
+    top = `<div class="card soon"><b>পূর্বাভাসের জন্য তথ্য যথেষ্ট নয়।</b> সর্বশেষ মাসিক ${dateBn(P.last.start)}। চক্র বের করতে কমপক্ষে দুটি মাসিকের শুরুর তারিখ লাগে। চাইলে নিচে নিজে চক্রের দিন লিখে দিতে পারেন।</div>`;
+  } else {
+    const srcTxt = P.source === "manual" ? "আপনার দেওয়া চক্র" : P.source === "avg" ? `আগের ${bn(P.stats.n)}টি চক্রের গড়` : "মাত্র ১টি চক্রের হিসাব, কম নির্ভরযোগ্য";
+    top = `<div class="card">
+      <div class="sub">সর্বশেষ মাসিক শুরু · ${dateBn(P.last.start)}</div>
+      <div class="sub">পরবর্তী মাসিকের আনুমানিক তারিখ</div>
+      <div class="rec-big">${dateBn(P.expected)}</div>
+      <div class="chips">
+        <span class="chip ${P.passed ? "warn" : "ok"}">${P.passed ? `${bn(-P.daysLeft)} দিন পেরিয়েছে` : P.daysLeft === 0 ? "আজই" : `আর ${bn(P.daysLeft)} দিন`}</span>
+        <span class="chip soft">${bn(P.cycleUsed)} দিনের চক্র ধরে</span>
+      </div>
+      <div class="hint">হিসাবের ভিত্তি: ${srcTxt}। এটি আনুমানিক তারিখ, নিশ্চিত নয়।${P.irregular ? " আপনার কিছু চক্র অনিয়মিত, তাই পূর্বাভাস আরও কম নির্ভরযোগ্য।" : ""}</div>
+    </div>`;
+  }
+  // মিসড-পিরিয়ড সতর্কতা ও পরীক্ষার অবস্থা
+  let alert = "";
+  if (P.state === "ok" && P.missed) {
+    const T = P.test;
+    const btn = (k) => `<button class="btn ${T && T.status === k ? "" : "ghost"} block" style="margin-top:8px" data-act="ptest" data-mem="${esc(id)}" data-st="${k}" data-for="${esc(P.last.start)}">${TEST_LABEL[k]}</button>`;
+    alert = `<div class="card" style="border:2px solid var(--amber, #c98a00)">
+      <div class="med-name">${T ? "মাসিক হয়নি · পরীক্ষার অবস্থা" : "⚠ মাসিক হওয়ার কথা ছিল"}</div>
+      <div class="sub">${dateBn(P.expected)} মাসিক হওয়ার কথা ছিল, কিন্তু নতুন রেকর্ড নেই। মাসিক দেরি হওয়া মানেই গর্ভধারণ নয়, নানা কারণে দেরি হতে পারে।${T ? "" : " গর্ভাবস্থা পরীক্ষা করা হয়ে থাকলে ফল জানান:"}</div>
+      ${btn("positive")}${btn("negative")}${btn("untested")}
+      ${T ? `<div class="hint">লেখা আছে: <b>${TEST_LABEL[T.status]}</b>${T.at ? " · " + dateBn(T.at) : ""}। বদলাতে চাইলে অন্য বাটন চাপুন।</div>` : ""}
+      ${T && T.status === "positive" ? (ps.state === "active" ? `<div class="hint">গর্ভাবস্থার তথ্য আগেই চালু আছে।</div>` : `<button class="btn block" style="margin-top:10px" data-go="#startpreg-${esc(id)}">🤰 গর্ভাবস্থা শুরু করুন (নিশ্চিত করতে হবে)</button>`) : ""}
+      ${T && T.status !== "positive" ? `<div class="hint">নতুন মাসিক শুরু হলে তারিখ লিখে রাখুন; এই সতর্কতা আর আসবে না।</div>` : ""}
+    </div>`;
+  }
+  // তিন ধরনের চক্র আলাদা করে
+  const man = P.manual;
+  const cycBox = P.state === "paused" || P.state === "empty" ? "" : `
+    <h3 class="sec">চক্রের হিসাব</h3>
+    <div class="grid2">
+      <div class="stat"><div class="lbl">সর্বশেষ চক্র (স্বয়ংক্রিয়)</div><div class="val sm">${P.latestCycle ? bn(P.latestCycle.len) + " দিন" : "—"}</div><div class="meta">${P.latestCycle ? dateBn(P.latestCycle.from) + " → " + dateBn(P.latestCycle.to) : "দুটি রেকর্ড লাগবে"}</div></div>
+      <div class="stat"><div class="lbl">গড় চক্র</div><div class="val sm">${P.stats ? bn(P.stats.avg) + " দিন" : "—"}</div><div class="meta">${P.stats ? `${bn(P.stats.n)}টি চক্র থেকে · পূর্বাভাসে ${bn(P.stats.rounded)} দিন` : "যথেষ্ট তথ্য নেই"}</div></div>
+      <div class="stat" style="grid-column:1 / -1"><div class="lbl">নিজে ঠিক করা চক্র (ম্যানুয়াল)</div><div class="val sm">${man != null ? bn(man) + " দিন" : "দেওয়া নেই"}</div><div class="meta">${man != null ? "পূর্বাভাসে এটাই ব্যবহার হচ্ছে, পুরোনো রেকর্ড অপরিবর্তিত" : "দিলে শুধু পরের তারিখের আন্দাজে ব্যবহার হবে"}</div></div>
+    </div>
+    <form id="pmf" class="card">
+      <div class="field"><label for="pmc">নিজে চক্র ঠিক করুন (২১–৪৫ দিন)</label><input type="number" id="pmc" name="manual" inputmode="decimal" min="21" max="45" step="0.1" value="${man != null ? esc(man) : ""}" placeholder="যেমন ২৮ বা ২৯.৫"></div>
+      <div class="err" id="pmerr"></div>
+      <button class="btn block" type="submit" id="pmsave">সেভ করুন</button>
+      ${man != null ? `<button class="btn ghost block" type="button" id="pmclear" style="margin-top:8px">ম্যানুয়াল চক্র সরান</button>` : ""}
+    </form>`;
+  const hist = sorted.slice().reverse().map((p) => {
+    const c = cyc.get(p.start);
+    const dur = p.end ? ` – ${dateBn(p.end)}` : "";
+    return `<div class="card" style="margin-bottom:8px">
+      <div class="row"><span class="k"><b>${dateBn(p.start)}</b>${dur}</span><span class="v">${c ? `${bn(c.len)} দিন` : ""}</span></div>
+      ${c && FLAG_TXT[c.flag] ? `<span class="chip ${c.flag === "irregular" ? "warn" : "soft"}">${FLAG_TXT[c.flag]}</span>` : ""}
+      ${!p.end ? `<div class="hint">শেষের তারিখ লেখা নেই</div>` : ""}
+      <div class="chips"><button class="btn ghost" data-go="#editperiod-${esc(id)}.${esc(p.start)}">বদলান</button><button class="btn danger" data-act="del-period" data-mem="${esc(id)}" data-start="${esc(p.start)}">মুছুন</button></div>
+    </div>`;
+  }).join("");
+  $app.innerHTML = `
+    ${profileTop(m, "period")}
+    ${demoBanner()}
+    ${top}${alert}
+    <button class="btn block" data-go="#addperiod-${esc(id)}" style="margin-bottom:12px">➕ মাসিক শুরুর তারিখ যোগ করুন</button>
+    ${cycBox}
+    <h3 class="sec">ইতিহাস</h3>
+    ${hist || `<div class="sub">কোনো রেকর্ড নেই</div>`}
+    <p class="note-text">মাসিকের তারিখ পরিবর্তনে গর্ভাবস্থার পাতার তথ্য কখনও বদলায় না। এটি সাধারণ আন্দাজ, ডাক্তারের পরামর্শের বিকল্প নয়।</p>`;
+  const form = document.getElementById("pmf");
+  if (form) {
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const err = document.getElementById("pmerr"), btn = document.getElementById("pmsave");
+      const raw = String(new FormData(form).get("manual") || "").trim();
+      const v = validCycle(raw);
+      if (v == null) { err.textContent = "২১ থেকে ৪৫ দিনের মধ্যে লিখুন (দশমিকের পরে ১ ঘর পর্যন্ত)।"; return; }
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try { await savePeriodSettings(m, { manualCycle: v }); toast("সেভ হয়েছে ✔"); go("#period-" + id); }
+      catch (er) { console.error(er); btn.disabled = false; err.textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+    };
+    const clr = document.getElementById("pmclear");
+    if (clr) clr.onclick = async () => {
+      try { await savePeriodSettings(m, { manualCycle: null }); toast("সরানো হয়েছে"); go("#period-" + id); }
+      catch (er) { console.error(er); toast("করা যায়নি"); }
+    };
+  }
+}
+
+async function viewPeriodForm(id, startKey) {
+  const d = await loadPeriodData(id);
+  if (!d) return go("#members");
+  const { m, records, today } = d;
+  const old = startKey ? records.find((p) => p.start === startKey) : null;
+  if (startKey && !old) return go("#period-" + id);
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
+      <h2>${old ? "মাসিকের তারিখ বদলান" : "মাসিক শুরুর তারিখ"}</h2>
+    </div>
+    <p class="note-text" style="margin-top:0">${esc(m.name)}-এর জন্য</p>
+    <form id="prf" class="card">
+      <div class="field"><label for="prs">মাসিক শুরুর প্রথম দিন *</label><input type="date" id="prs" name="start" required max="${today}" value="${old ? esc(old.start) : ""}"></div>
+      <div class="field"><label for="pre">মাসিক শেষ হওয়ার দিন <span class="hint">(ঐচ্ছিক)</span></label><input type="date" id="pre" name="end" max="${today}" value="${old && old.end ? esc(old.end) : ""}"></div>
+      <div class="err" id="prerr"></div>
+      <button class="btn block" type="submit" id="prsave">সেভ করুন</button>
+    </form>`;
+  const form = document.getElementById("prf");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(form), err = document.getElementById("prerr"), btn = document.getElementById("prsave");
+    const rec = { start: String(f.get("start") || ""), end: String(f.get("end") || "") };
+    const others = records.filter((p) => !old || p.start !== old.start);
+    const msg = validatePeriod(rec, others, today, pregState(m.pregnancy, today));
+    if (msg) { err.textContent = msg; return; }
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      if (old) await store.updatePeriod(id, old.start, { ...rec, createdAt: old.createdAt });
+      else await store.addPeriod(id, rec);
+      toast("সেভ হয়েছে ✔");
+      go("#period-" + id);
+    } catch (er) {
+      console.error(er);
+      btn.disabled = false;
+      err.textContent = er && er.message === "duplicate" ? "এই শুরুর তারিখে আগেই একটি রেকর্ড আছে।" : "সেভ করা যায়নি। আবার চেষ্টা করুন।";
+    }
+  };
+}
+
+async function viewStartPreg(id) {
+  const d = await loadPeriodData(id);
+  if (!d) return go("#members");
+  const { m, today, P, settings } = d;
+  // শুধু পজিটিভ ফল লেখা থাকলে এবং সক্রিয় গর্ভাবস্থা না থাকলে এই পাতা খোলে
+  const T = settings.test;
+  if (!T || T.status !== "positive" || !P.last || T.for !== P.last.start) return go("#period-" + id);
+  if (P.ps.state === "active") return go("#preg-" + id);
+  const hasOld = !!m.pregnancy;
+  const cyc = P.manual != null ? P.manual : P.stats ? P.stats.avg : "";
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="icon-btn" data-act="back" aria-label="ফিরে যান">←</button>
+      <h2>গর্ভাবস্থা শুরু করুন</h2>
+    </div>
+    <p class="note-text" style="margin-top:0">${esc(m.name)}-এর জন্য। পরীক্ষার ফল “পজিটিভ” লেখা আছে। নিচের তথ্য নিশ্চিত করলে তবেই গর্ভাবস্থার পাতা চালু হবে।</p>
+    <form id="spf" class="card">
+      <div class="field"><label for="spl">আসল শেষ মাসিকের প্রথম দিন (নিশ্চিত করুন) *</label><input type="date" id="spl" name="lmp" required max="${today}" value="${esc(P.last.start)}"></div>
+      <div class="field"><label for="spc">মাসিক চক্র (দিন) <span class="hint">(ঐচ্ছিক; খালি রাখলে ২৮ ধরা হবে)</span></label><input type="number" id="spc" name="cycle" inputmode="decimal" min="21" max="45" step="0.1" value="${esc(cyc)}"></div>
+      ${hasOld ? `<label class="check"><input type="checkbox" name="archive"> আগের গর্ভাবস্থার তথ্য ইতিহাসে সরিয়ে রাখুন (মুছবে না)</label>` : ""}
+      <label class="check"><input type="checkbox" name="confirm"> আমি নিশ্চিত করছি, পরীক্ষার ফল পজিটিভ এবং এই তারিখ সঠিক</label>
+      <div class="err" id="sperr"></div>
+      <button class="btn block" type="submit" id="spsave">গর্ভাবস্থা চালু করুন</button>
+    </form>
+    <p class="note-text">চালু হলে মাসিকের পূর্বাভাস বন্ধ থাকবে; আগের মাসিকের ইতিহাস যেমন আছে তেমনই থাকবে।</p>`;
+  const form = document.getElementById("spf");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(form), err = document.getElementById("sperr"), btn = document.getElementById("spsave");
+    if (!f.get("confirm")) { err.textContent = "নিশ্চিত করার ঘরে টিক দিন।"; return; }
+    const cycleRaw = String(f.get("cycle") || "").trim();
+    if (cycleRaw && validCycle(cycleRaw) == null) { err.textContent = "চক্র ২১ থেকে ৪৫ দিনের মধ্যে হতে হবে।"; return; }
+    const r = startPregnancy({ member: m, lmp: String(f.get("lmp") || ""), cycle: cycleRaw, today, archiveOld: !!f.get("archive") });
+    if (!r.ok) { err.textContent = r.error; return; }
+    if (!confirm(`গর্ভাবস্থা চালু করবেন? শেষ মাসিকের প্রথম দিন ${dateBn(f.get("lmp"))}, সম্ভাব্য প্রসব ${dateBn(r.patch.pregnancy.edd)}।`)) return;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try { await store.saveMember({ id, ...r.patch }); toast("গর্ভাবস্থা চালু হয়েছে ✔"); go("#preg-" + id); }
+    catch (er) { console.error(er); btn.disabled = false; err.textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+  };
 }
 
 function postpartumCard(pi, actual) {
@@ -1525,6 +1731,27 @@ document.addEventListener("click", async (e) => {
     if (done.has(t.dataset.id)) done.delete(t.dataset.id); else done.add(t.dataset.id);
     await store.saveMember({ id: mm.id, pregnancy: { ...mm.pregnancy, done: [...done] } });
     return render();
+  }
+  if (act === "ptest") {
+    const mem = await store.getMember(t.dataset.mem);
+    if (!mem) return;
+    const st = t.dataset.st;
+    if (!["positive", "negative", "untested"].includes(st) || t.disabled) return;
+    t.disabled = true;
+    try {
+      await store.saveMember({ id: mem.id, periodSettings: { ...(mem.periodSettings || {}), test: { for: t.dataset.for, status: st, at: todayISO() } } });
+      toast("লেখা হয়েছে ✔");
+    } catch (er) { console.error(er); toast("সেভ করা যায়নি"); }
+    go("#period-" + mem.id);
+    return;
+  }
+  if (act === "del-period") {
+    if (confirm("এই মাসিকের রেকর্ডটি মুছবেন? এটি ফেরানো যাবে না।")) {
+      try { await store.deletePeriod(t.dataset.mem, t.dataset.start); toast("মোছা হয়েছে"); }
+      catch (er) { console.error(er); toast("মোছা যায়নি"); }
+      go("#period-" + t.dataset.mem);
+    }
+    return;
   }
   if (act === "preg-end") {
     if (confirm("গর্ভাবস্থার তথ্য মুছে ফেলবেন? সাক্ষাতের টিক চিহ্নও যাবে।")) {

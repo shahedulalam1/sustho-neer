@@ -87,6 +87,11 @@ const demoVaxLoad = () => { try { const raw = localStorage.getItem(XKEY); if (ra
 const demoVaxSave = (o) => { try { localStorage.setItem(XKEY, JSON.stringify(o)); } catch (e) {} };
 let memVax = null;
 
+const PKEY = "sn_periods_v1";
+const demoPerLoad = () => { try { const raw = localStorage.getItem(PKEY); if (raw) return JSON.parse(raw); } catch (e) {} return {}; };
+const demoPerSave = (o) => { try { localStorage.setItem(PKEY, JSON.stringify(o)); } catch (e) {} };
+let memPer = null;
+
 const VKEY = "sn_visits_v1";
 const demoVisitsLoad = () => {
   try {
@@ -104,12 +109,14 @@ const demoVisitsSave = (o) => { try { localStorage.setItem(VKEY, JSON.stringify(
 let memVisits = null;
 
 export function clearDemo() {
-  try { localStorage.removeItem(KEY); localStorage.removeItem(MKEY); localStorage.removeItem(RKEY); localStorage.removeItem(VKEY); localStorage.removeItem(XKEY); } catch (e) {}
+  try { localStorage.removeItem(KEY); localStorage.removeItem(MKEY); localStorage.removeItem(RKEY); localStorage.removeItem(VKEY); localStorage.removeItem(XKEY); localStorage.removeItem(PKEY); } catch (e) {}
   mem = [];
   memMeds = {};
   memReadings = {};
   memVisits = {};
   memVax = {};
+  memPer = {};
+  demoPerSave({});
   demoVaxSave({});
   demoSave([]);
   demoMedsSave({});
@@ -126,6 +133,7 @@ export async function init(onAuth) {
     memReadings = demoReadingsLoad();
     memVisits = demoVisitsLoad();
     memVax = demoVaxLoad();
+    memPer = demoPerLoad();
     onAuth({ demo: true });
     return;
   }
@@ -365,4 +373,52 @@ export async function deleteVaccine(memberId, key) {
     return;
   }
   await fb.F.deleteDoc(fb.F.doc(fb.db, "members", memberId, "vaccines", key));
+}
+
+// ---------- মাসিকের রেকর্ড (members/{id}/periods/{শুরুর তারিখ}) ----------
+// নথির আইডি = শুরুর তারিখ, তাই একই তারিখ দুবার হতে পারে না। গর্ভাবস্থার ঘরে এগুলো কিছু লেখে না।
+export async function listPeriods(memberId) {
+  if (!fb) return [...(memPer[memberId] || [])];
+  const snap = await fb.F.getDocs(fb.F.collection(fb.db, "members", memberId, "periods"));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+async function periodExists(memberId, start) {
+  if (!fb) return (memPer[memberId] || []).some((x) => x.id === start);
+  return (await fb.F.getDoc(fb.F.doc(fb.db, "members", memberId, "periods", start))).exists();
+}
+async function putPeriod(memberId, rec) {
+  const data = { start: rec.start, end: rec.end || null, updatedAt: Date.now() };
+  if (!fb) {
+    const list = memPer[memberId] || (memPer[memberId] = []);
+    const i = list.findIndex((x) => x.id === rec.start);
+    if (i >= 0) list[i] = { ...list[i], ...data, id: rec.start }; else list.push({ ...data, id: rec.start, createdAt: Date.now() });
+    demoPerSave(memPer);
+    return;
+  }
+  await fb.F.setDoc(fb.F.doc(fb.db, "members", memberId, "periods", rec.start), { ...data, createdAt: rec.createdAt || Date.now() }, { merge: true });
+}
+// নতুন রেকর্ড: একই শুরুর তারিখ থাকলে ব্যর্থ (কিছু লেখা হয় না)
+export async function addPeriod(memberId, rec) {
+  if (await periodExists(memberId, rec.start)) throw new Error("duplicate");
+  await putPeriod(memberId, rec);
+  return rec.start;
+}
+// বদল: শুরুর তারিখ বদলালে আগে নতুনটি লেখা হয়, তারপর পুরোনোটি মোছা হয় (মাঝপথে থেমে গেলে তথ্য হারায় না)
+export async function updatePeriod(memberId, oldStart, rec) {
+  if (rec.start !== oldStart) {
+    if (await periodExists(memberId, rec.start)) throw new Error("duplicate");
+    await putPeriod(memberId, rec);
+    await deletePeriod(memberId, oldStart);
+    return rec.start;
+  }
+  await putPeriod(memberId, rec);
+  return oldStart;
+}
+export async function deletePeriod(memberId, start) {
+  if (!fb) {
+    memPer[memberId] = (memPer[memberId] || []).filter((x) => x.id !== start);
+    demoPerSave(memPer);
+    return;
+  }
+  await fb.F.deleteDoc(fb.F.doc(fb.db, "members", memberId, "periods", start));
 }
