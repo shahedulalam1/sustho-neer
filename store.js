@@ -204,6 +204,24 @@ export async function setArchived(id, archived) {
   await fb.F.setDoc(fb.F.doc(fb.db, "members", id), { archived }, { merge: true });
 }
 
+// সদস্য ও তার সব তথ্য স্থায়ীভাবে মোছা। আগে উপ-সংগ্রহ, সবশেষে সদস্যের নথি, যাতে মাঝপথে ব্যর্থ হলে সদস্য তালিকায় থেকে যায় ও আবার চেষ্টা করা যায়।
+const SUBS = ["medicines", "readings", "visits", "visitImages", "vaccines", "periods"];
+export async function deleteMemberForever(id) {
+  if (!fb) {
+    mem = mem.filter((x) => x.id !== id);
+    demoSave(mem);
+    for (const [o, save] of [[memMeds, demoMedsSave], [memReadings, demoReadingsSave], [memVisits, demoVisitsSave], [memVax, demoVaxSave], [memPer, demoPerSave]]) {
+      if (o) { delete o[id]; save(o); }
+    }
+    return;
+  }
+  for (const sub of SUBS) {
+    const snap = await fb.F.getDocs(fb.F.collection(fb.db, "members", id, sub));
+    for (const d of snap.docs) await fb.F.deleteDoc(d.ref);
+  }
+  await fb.F.deleteDoc(fb.F.doc(fb.db, "members", id));
+}
+
 // ---------- ওষুধ ----------
 export async function listMedicines(memberId) {
   if (!fb) return [...(memMeds[memberId] || [])];

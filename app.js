@@ -445,6 +445,7 @@ async function viewProfile(id) {
       <button class="btn ghost block" data-go="#edit-${esc(m.id)}">✎ তথ্য বদলান</button>
       ${m.archived
         ? `<button class="btn ghost block" data-act="unarchive" data-id="${esc(m.id)}">আর্কাইভ থেকে ফিরিয়ে আনুন</button>`
+          + `<button class="btn danger block" data-act="del-member" data-id="${esc(m.id)}" style="margin-top:8px">স্থায়ীভাবে মুছুন (ফেরানো যাবে না)</button>`
         : `<button class="btn danger block" data-act="archive" data-id="${esc(m.id)}">আর্কাইভ করুন</button>`}
     </div>`;
 }
@@ -1808,6 +1809,19 @@ document.addEventListener("click", async (e) => {
     if (confirm("এই তথ্য ও ছবি মুছে ফেলবেন? আর ফেরানো যাবে না।")) {
       await store.deleteVisit(t.dataset.mem, t.dataset.id); toast("মুছে ফেলা হয়েছে"); go("#visits-" + t.dataset.mem);
     }
+    return;
+  }
+  if (act === "del-member") {
+    const mm = await store.getMember(t.dataset.id);
+    if (!mm || !mm.archived) return;
+    if (!confirm(`“${mm.name}” এবং তাঁর ওষুধ, রিডিং, ডাক্তার দেখানো, টিকা, মাসিক ও গর্ভাবস্থার সব তথ্য চিরতরে মুছে যাবে। ফেরানো যাবে না। এগোবেন?`)) return;
+    const typed = prompt(`নিশ্চিত করতে সদস্যের নামটি হুবহু লিখুন:\n${mm.name}`);
+    if (typed == null) return;
+    if (typed.trim() !== String(mm.name).trim()) { toast("নাম মেলেনি, কিছু মোছা হয়নি"); return; }
+    if (t.dataset.busy) return;
+    t.dataset.busy = "1";
+    try { await store.deleteMemberForever(t.dataset.id); toast("মুছে ফেলা হয়েছে"); showArchived = false; go("#members"); }
+    catch (e) { delete t.dataset.busy; toast("মোছা যায়নি, আবার চেষ্টা করুন"); }
     return;
   }
   if (act === "unarchive") {
