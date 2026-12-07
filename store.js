@@ -195,6 +195,30 @@ export async function saveMember(m) {
   });
   return ref.id;
 }
+// নতুন-তৈরির ফর্ম খোলার সময় একবার ডাকা হয়: স্থির আইডি ও createdAt।
+// একই ড্রাফটে বারবার লিখলে একই নথি লেখা হয়, তাই দ্রুত দুবার চাপ বা পুনরায়-চেষ্টায় ডুপ্লিকেট হয় না।
+export function newDraft() {
+  const createdAt = Date.now();
+  const id = fb
+    ? fb.F.doc(fb.F.collection(fb.db, "members")).id
+    : "n" + createdAt.toString(36) + Math.random().toString(36).slice(2, 8);
+  return { id, createdAt };
+}
+const putById = (list, rec) => (list.some((x) => x.id === rec.id) ? list.map((x) => (x.id === rec.id ? rec : x)) : [...list, rec]);
+
+// নতুন সদস্য: ড্রাফটের আইডিতে পুরো নথি লেখা (setDoc, মার্জ ছাড়া, কারণ আইডিটি আর কেউ জানে না)।
+export async function createMember(draft, m) {
+  const data = { ...m };
+  delete data.id;
+  const full = { ...data, archived: false, createdAt: draft.createdAt };
+  if (!fb) {
+    mem = putById(mem, { ...full, id: draft.id });
+    demoSave(mem);
+    return draft.id;
+  }
+  await fb.F.setDoc(fb.F.doc(fb.db, "members", draft.id), full);
+  return draft.id;
+}
 export async function setArchived(id, archived) {
   if (!fb) {
     mem = mem.map((x) => (x.id === id ? { ...x, archived } : x));
@@ -256,6 +280,18 @@ export async function saveMedicine(memberId, med) {
   const ref = await fb.F.addDoc(col, { ...data, active: true, createdAt: Date.now() });
   return ref.id;
 }
+export async function createMedicine(memberId, draft, med) {
+  const data = { ...med };
+  delete data.id;
+  const full = { ...data, active: true, createdAt: draft.createdAt };
+  if (!fb) {
+    memMeds[memberId] = putById(memMeds[memberId] || [], { ...full, id: draft.id });
+    demoMedsSave(memMeds);
+    return draft.id;
+  }
+  await fb.F.setDoc(fb.F.doc(fb.db, "members", memberId, "medicines", draft.id), full);
+  return draft.id;
+}
 export async function setMedicineActive(memberId, medId, active) {
   if (!fb) {
     memMeds[memberId] = (memMeds[memberId] || []).map((x) => (x.id === medId ? { ...x, active } : x));
@@ -283,6 +319,17 @@ export async function addReading(memberId, r) {
   }
   const ref = await fb.F.addDoc(fb.F.collection(fb.db, "members", memberId, "readings"), data);
   return ref.id;
+}
+export async function createReading(memberId, draft, r) {
+  const data = { ...r, createdAt: draft.createdAt };
+  delete data.id;
+  if (!fb) {
+    memReadings[memberId] = putById(memReadings[memberId] || [], { ...data, id: draft.id });
+    demoReadingsSave(memReadings);
+    return draft.id;
+  }
+  await fb.F.setDoc(fb.F.doc(fb.db, "members", memberId, "readings", draft.id), data);
+  return draft.id;
 }
 export async function deleteReading(memberId, readingId) {
   if (!fb) {

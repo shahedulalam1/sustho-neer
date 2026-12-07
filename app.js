@@ -499,6 +499,7 @@ async function viewMedForm(memberId, medId) {
   if (!m) return go("#members");
   const med = medId ? await store.getMedicine(memberId, medId) : null;
   if (medId && !med) return go("#meds-" + memberId);
+  const draft = med ? null : store.newDraft(); // নতুন ওষুধ: স্থির আইডি, ফর্ম খোলার সময় একবার
   const x = med || { name: "", dose: "", meal: "after", startDate: todayISO(), days: null, note: "", slots: [{ key: "morning", time: "08:00" }] };
   const slotOf = (k) => (x.slots || []).find((s) => s.key === k);
   $app.innerHTML = `
@@ -531,7 +532,7 @@ async function viewMedForm(memberId, medId) {
       <div class="field"><label for="mnote">নোট <span class="hint">(কেন খাচ্ছেন, ডাক্তারের নির্দেশ)</span></label><input type="text" id="mnote" name="note" value="${esc(x.note)}"></div>
 
       <div class="err" id="merr"></div>
-      <button class="btn block" type="submit">সেভ করুন</button>
+      <button class="btn block" type="submit" id="medsave">সেভ করুন</button>
     </form>`;
 
   const form = document.getElementById("medf");
@@ -553,12 +554,17 @@ async function viewMedForm(memberId, medId) {
       startDate: f.get("startDate") || todayISO(),
       note: String(f.get("note")).trim(),
     };
+    const btn = document.getElementById("medsave");
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
-      await store.saveMedicine(memberId, data);
+      if (med) await store.saveMedicine(memberId, data);
+      else await store.createMedicine(memberId, draft, data);
       toast("সেভ হয়েছে ✔");
       go("#meds-" + memberId);
     } catch (er) {
       console.error(er);
+      btn.disabled = false;
       err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
     }
   };
@@ -648,6 +654,7 @@ async function viewRecForm(id, typeIn) {
   const m = await store.getMember(id);
   if (!m) return go("#members");
   const type = goodType(typeIn, isChild(m.dob));
+  const draft = store.newDraft(); // স্থির আইডি, ফর্ম খোলার সময় একবার
   let unitPref = "mmol";
   try { unitPref = localStorage.getItem("sn_sugar_unit") || "mmol"; } catch (e) {}
   const now = new Date();
@@ -682,7 +689,7 @@ async function viewRecForm(id, typeIn) {
       </div>
       <div class="field"><label for="rn">নোট <span class="hint">(ঐচ্ছিক)</span></label><input type="text" id="rn" name="note"></div>
       <div class="err" id="rerr"></div>
-      <button class="btn block" type="submit">সেভ করুন</button>
+      <button class="btn block" type="submit" id="recsave">সেভ করুন</button>
     </form>`;
   const form = document.getElementById("recf");
   form.onsubmit = async (e) => {
@@ -706,13 +713,17 @@ async function viewRecForm(id, typeIn) {
       r.weightKg = Number(f.get("weightKg"));
       if (!(r.weightKg >= 0.5 && r.weightKg <= 300)) { err.textContent = "ওজন ঠিক মনে হচ্ছে না।"; return; }
     }
+    const btn = document.getElementById("recsave");
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
-      await store.addReading(id, r);
+      await store.createReading(id, draft, r);
       await syncLatest(id, type);
       toast("সেভ হয়েছে ✔");
       go(`#records-${id}.${type}`);
     } catch (er) {
       console.error(er);
+      btn.disabled = false;
       err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
     }
   };
@@ -1183,6 +1194,7 @@ async function viewGiveVax(memberId, key) {
 }
 
 async function viewAddVax(memberId) {
+  const draft = store.newDraft(); // টিকার কী ফর্ম খোলার সময় একবার ঠিক হয়
   const m = await store.getMember(memberId);
   if (!m) return go("#members");
   $app.innerHTML = `
@@ -1198,18 +1210,21 @@ async function viewAddVax(memberId) {
         <div class="field"><label for="ag">দেওয়া হয়ে থাকলে</label><input type="date" id="ag" name="date" max="${todayISO()}"></div>
       </div>
       <div class="err" id="aerr"></div>
-      <button class="btn block" type="submit">সেভ করুন</button>
+      <button class="btn block" type="submit" id="avsave">সেভ করুন</button>
     </form>`;
   document.getElementById("avf").onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(document.getElementById("avf"));
     const name = String(f.get("name") || "").trim();
     if (!name) { document.getElementById("aerr").textContent = "টিকার নাম দিতে হবে।"; return; }
+    const btn = document.getElementById("avsave");
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
-      await store.setVaccine(memberId, "x" + Date.now(), { custom: true, name, due: f.get("due") || "", date: f.get("date") || "" });
+      await store.setVaccine(memberId, "x" + draft.id, { custom: true, name, due: f.get("due") || "", date: f.get("date") || "" });
       toast("সেভ হয়েছে ✔");
       go("#vax-" + memberId);
-    } catch (er) { console.error(er); document.getElementById("aerr").textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+    } catch (er) { console.error(er); btn.disabled = false; document.getElementById("aerr").textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
   };
 }
 
@@ -1548,6 +1563,7 @@ function downloadIcs(name, text) {
 // ---------- ফর্ম (যোগ / সম্পাদনা) ----------
 function viewForm(m) {
   const editing = !!m;
+  const draft = editing ? null : store.newDraft(); // নতুন সদস্য: স্থির আইডি, ফর্ম খোলার সময় একবার
   m = m || { name: "", dob: "", gender: "", bloodGroup: "", weightKg: "", bp: "unknown", diabetes: "unknown", allergies: "", pastIllness: "", photo: "", lastBP: null, lastSugar: null };
   let photo = m.photo || "";
   const nowY = new Date().getFullYear();
@@ -1603,7 +1619,7 @@ function viewForm(m) {
       <div class="field"><label for="m-pastIllness">আগের অসুখ বা অপারেশন</label><textarea id="m-pastIllness" name="pastIllness">${esc(m.pastIllness)}</textarea></div>
 
       <div class="err" id="ferr"></div>
-      <button class="btn block" type="submit">সেভ করুন</button>
+      <button class="btn block" type="submit" id="mfsave">সেভ করুন</button>
     </form>`;
 
   const form = document.getElementById("mf");
@@ -1667,12 +1683,16 @@ function viewForm(m) {
       photo,
     };
     if (!data.name || !data.dob) { document.getElementById("ferr").textContent = "নাম ও জন্মতারিখ দিতে হবে।"; return; }
+    const btn = document.getElementById("mfsave");
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
-      const newId = await store.saveMember(data);
+      const newId = editing ? await store.saveMember(data) : await store.createMember(draft, data);
       toast("সেভ হয়েছে ✔");
       go(`#member-${editing ? m.id : newId}`);
     } catch (err) {
       console.error(err);
+      btn.disabled = false;
       document.getElementById("ferr").textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
     }
   };
