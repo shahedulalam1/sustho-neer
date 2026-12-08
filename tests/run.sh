@@ -38,5 +38,9 @@ for tz in $TZS; do
   done
 done
 
+# ৪) আসল ব্রাউজারে কনট্রাস্ট (Playwright না থাকলে নিজেই স্কিপ করে)
+cout="$(node "$HERE/contrast_browser.cjs" 2>&1)"; ccode=$?
+if [ $ccode -ne 0 ]; then echo "✗ কনট্রাস্ট (ব্রাউজার)"; printf '%s\n' "$cout" | tail -20; fail=1; else echo "✓ কনট্রাস্ট (ব্রাউজার): $(printf '%s\n' "$cout" | tail -1)"; fi
+
 if [ $fail -ne 0 ]; then echo; echo "ব্যর্থ: কমিট করবেন না।"; exit 1; fi
 echo; echo "সব পরীক্ষা পাস।"

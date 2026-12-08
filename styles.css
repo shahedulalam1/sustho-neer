@@ -7,13 +7,14 @@
   --bg: #f4faf8;
   --card: #ffffff;
   --text: #17302c;
-  --muted: #5d7773;
+  --muted: #4f6a66;
   --line: #d7e9e5;
-  --red: #d64545;
+  --btn-bg: #1f7a6e; --btn-fg: #ffffff;
+  --red: #b42f2f;
   --red-soft: #fdecec;
-  --amber: #c7771a;
+  --amber: #8a5200;
   --amber-soft: #fff4de;
-  --green: #2a8a4b;
+  --green: #1f6e3a;
   --green-soft: #e7f6ec;
   --radius: 20px;
   --shadow: 0 6px 20px rgba(31, 122, 110, 0.10);
@@ -26,6 +27,7 @@
     --red: #ff7b7b; --red-soft: #3b1f1f; --amber: #f0b45a; --amber-soft: #3a2f18;
     --green: #6fd391; --green-soft: #17301f;
     --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    --btn-bg: #4cc2b1; --btn-fg: #0f1b19;
     color-scheme: dark;
   }
 }
@@ -36,6 +38,7 @@
   --red: #ff7b7b; --red-soft: #3b1f1f; --amber: #f0b45a; --amber-soft: #3a2f18;
   --green: #6fd391; --green-soft: #17301f;
   --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  --btn-bg: #4cc2b1; --btn-fg: #0f1b19;
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -73,7 +76,7 @@ button { cursor: pointer; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   border: 0; border-radius: 16px; padding: 14px 22px; font-weight: 600; font-size: 1.05rem;
-  background: var(--brand); color: #fff; min-height: 52px; text-decoration: none;
+  background: var(--btn-bg); color: var(--btn-fg); min-height: 52px; text-decoration: none;
 }
 .btn.big { width: 100%; max-width: 320px; font-size: 1.15rem; }
 .btn.peach { background: var(--peach); color: #3a1d08; }
@@ -140,7 +143,7 @@ button { cursor: pointer; }
 .tab {
   flex: none; border: 0; border-radius: 999px; padding: 10px 18px; font-weight: 600; background: var(--brand-soft); color: var(--brand-dark);
 }
-.tab.active { background: var(--brand); color: #fff; }
+.tab.active { background: var(--btn-bg); color: var(--btn-fg); }
 .tab.off { opacity: 0.5; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .stat { border-radius: 18px; padding: 14px; background: var(--brand-soft); }
