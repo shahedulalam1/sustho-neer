@@ -1,5 +1,6 @@
 // ডেটা স্তর: Firebase ঠিকঠাক বসানো থাকলে Firestore, নইলে ডেমো মোড (localStorage)।
 import { firebaseConfig } from "./firebase-config.js";
+import { purgeMemberDocs } from "./fsops.js";
 
 export const isConfigured =
   !!firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith("YOUR");
@@ -288,8 +289,7 @@ export async function setArchived(id, archived) {
   await fb.F.setDoc(fb.F.doc(fb.db, "members", id), { archived }, { merge: true });
 }
 
-// সদস্য ও তার সব তথ্য স্থায়ীভাবে মোছা। আগে উপ-সংগ্রহ, সবশেষে সদস্যের নথি, যাতে মাঝপথে ব্যর্থ হলে সদস্য তালিকায় থেকে যায় ও আবার চেষ্টা করা যায়।
-const SUBS = ["medicines", "readings", "visits", "visitImages", "vaccines", "periods"];
+// সদস্য ও তার সব তথ্য স্থায়ীভাবে মোছা। বিস্তারিত নিয়ম fsops.js-এ (চিহ্ন → ব্যাচে মোছা → যাচাই → সবশেষে সদস্য)।
 export async function deleteMemberForever(id) {
   if (!fb) {
     mem = mem.filter((x) => x.id !== id);
@@ -299,11 +299,7 @@ export async function deleteMemberForever(id) {
     }
     return;
   }
-  for (const sub of SUBS) {
-    const snap = await fb.F.getDocs(fb.F.collection(fb.db, "members", id, sub));
-    for (const d of snap.docs) await fb.F.deleteDoc(d.ref);
-  }
-  await fb.F.deleteDoc(fb.F.doc(fb.db, "members", id));
+  await purgeMemberDocs(fb.F, fb.db, id);
 }
 
 // ---------- ওষুধ ----------

@@ -89,6 +89,14 @@ ok("দ্বিতীয়বার শেষ করলে ব্যর্থ,
   ok("ইতিহাস খালি হলে কার্ড নেই", !(await go("#preg-d4")).includes("আগের গর্ভাবস্থা (ইতিহাস)"));
   await st.saveMember({ id: "d4", pregnancyHistory: [{ edd: "2020-01-01", archivedAt: "2020-02-01", done: [] }] });
   ok("সক্রিয় গর্ভাবস্থার পাতাতেও ইতিহাস দেখায়", (await go("#preg-d4")).includes("আগের গর্ভাবস্থা (ইতিহাস)")); }
-// ১১) UI: সাক্ষাতের টিক বাটন ও প্রসব-সেভ আগের মতো কাজ করে (t.mjs এ আরও আছে)
+// ১১) অসম্পূর্ণ মোছা (deleting) সদস্য: আর্কাইভ তালিকায়, ফর্ম বন্ধ, শুধু "মোছা শেষ করুন"
+{ await st.saveMember({ id: "d3", archived: true, deleting: true });
+  const pg = await go("#member-d3");
+  ok("deleting সদস্যের পাতায় শুধু মোছা-শেষ বাটন", pg.includes("মোছা শেষ করুন") && !pg.includes("আর্কাইভ থেকে ফিরিয়ে আনুন") && !pg.includes("#edit-d3"));
+  await go("#addmed-d3"); ok("deleting সদস্যে ওষুধ-যোগ বন্ধ", location.hash === "#members", location.hash);
+  await go("#addrec-d3.weight"); ok("deleting সদস্যে রিডিং-যোগ বন্ধ", location.hash === "#members", location.hash);
+  const list = await go("#members"); ok("সক্রিয় তালিকায় নেই", !list.includes("আমি (নমুনা)"));
+  await st.saveMember({ id: "d3", archived: false, deleting: false }); }
+// ১২) UI: সাক্ষাতের টিক বাটন ও প্রসব-সেভ আগের মতো কাজ করে (t.mjs এ আরও আছে)
 console.log(fails ? `\n${fails}টি ব্যর্থ` : "\nসব পরীক্ষা পাস");
 process.exit(fails ? 1 : 0);

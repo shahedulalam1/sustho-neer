@@ -200,6 +200,11 @@ async function render() {
   updateNav(page, authed && !["add", "edit", "addmed", "editmed", "addrec", "addvisit", "editvisit", "givevax", "addvax", "editpreg", "delivered", "addperiod", "editperiod", "startpreg"].includes(page));
   if (!authed) return viewLogin();
   try {
+    // মোছা চলছে বা অসম্পূর্ণ এমন সদস্যের নিচে নতুন তথ্য যোগ বা বদল বন্ধ
+    if (id && ["edit", "addmed", "editmed", "addrec", "addvisit", "editvisit", "givevax", "addvax", "addperiod", "editperiod", "startpreg", "editpreg", "delivered"].includes(page)) {
+      const gm = await store.getMember(id.split(".")[0]);
+      if (gm && gm.deleting) return go("#members");
+    }
     if (!page) return viewWelcome();
     if (page === "tips") return viewTips();
     if (page === "members") return await viewMembers();
@@ -271,7 +276,7 @@ function viewLogin() {
 // ---------- ওয়েলকাম ----------
 async function viewWelcome() {
   let members = [];
-  try { members = (await store.listMembers()).filter((m) => !m.archived); } catch (e) {}
+  try { members = (await store.listMembers()).filter((m) => !m.archived && !m.deleting); } catch (e) {}
   const faces = members.slice(0, 5).map((m) => avatar(m)).join("");
   $app.innerHTML = `
     <div class="welcome">
@@ -305,9 +310,9 @@ function viewTips() {
 let showArchived = false;
 async function viewMembers() {
   const all = await store.listMembers();
-  const list = all.filter((m) => !!m.archived === showArchived)
+  const list = all.filter((m) => !!(m.archived || m.deleting) === showArchived)
     .sort((a, b) => (new Date(a.dob) - new Date(b.dob)));
-  const archivedCount = all.filter((m) => m.archived).length;
+  const archivedCount = all.filter((m) => m.archived || m.deleting).length;
   $app.innerHTML = `
     <div class="topbar">
       <button class="icon-btn" data-go="#" aria-label="ফিরে যান">←</button>
@@ -349,7 +354,7 @@ function profileTop(m, active) {
     <div class="topbar">
       <button class="icon-btn" data-go="#members" aria-label="ফিরে যান">←</button>
       <h2>প্রোফাইল</h2>
-      <button class="icon-btn" data-go="#edit-${esc(m.id)}" aria-label="তথ্য বদলান">✎</button>
+      ${m.deleting ? "" : `<button class="icon-btn" data-go="#edit-${esc(m.id)}" aria-label="তথ্য বদলান">✎</button>`}
     </div>
     ${m.archived ? `<div class="banner">এই সদস্য আর্কাইভ করা আছে</div>` : ""}
     <div class="card hero">
@@ -442,8 +447,10 @@ async function viewProfile(id) {
     ${child ? nextVaxCard(m, vaxRows) : ""}
 
     <div class="actions">
-      <button class="btn ghost block" data-go="#edit-${esc(m.id)}">✎ তথ্য বদলান</button>
-      ${m.archived
+      ${m.deleting ? "" : `<button class="btn ghost block" data-go="#edit-${esc(m.id)}">✎ তথ্য বদলান</button>`}
+      ${m.deleting
+        ? `<div class="hint" style="margin-bottom:8px">⚠️ মোছার কাজ অসম্পূর্ণ আছে। ইন্টারনেট ঠিক থাকলে নিচের বাটনে আবার চেষ্টা করুন।</div><button class="btn danger block" data-act="del-member" data-id="${esc(m.id)}">মোছা শেষ করুন (ফেরানো যাবে না)</button>`
+        : m.archived
         ? `<button class="btn ghost block" data-act="unarchive" data-id="${esc(m.id)}">আর্কাইভ থেকে ফিরিয়ে আনুন</button>`
           + `<button class="btn danger block" data-act="del-member" data-id="${esc(m.id)}" style="margin-top:8px">স্থায়ীভাবে মুছুন (ফেরানো যাবে না)</button>`
         : `<button class="btn danger block" data-act="archive" data-id="${esc(m.id)}">আর্কাইভ করুন</button>`}
@@ -1466,7 +1473,7 @@ let visitImgHook = null;
 // ---------- খরচের হিসাব ----------
 let costFilter = { period: "all", member: "all" };
 async function viewCosts() {
-  const members = (await store.listMembers()).filter((m) => !m.archived);
+  const members = (await store.listMembers()).filter((m) => !m.archived && !m.deleting);
   const all = [];
   for (const m of members) {
     let vs = [];
@@ -1523,7 +1530,7 @@ function docHidden() { try { return JSON.parse(localStorage.getItem(DOC_HIDE_KEY
 function docHide(norm) { try { localStorage.setItem(DOC_HIDE_KEY, JSON.stringify([...docHidden(), norm])); } catch (e) {} }
 const SPECIALTIES = ["মেডিসিন", "ডায়াবেটিস ও হরমোন", "হৃদরোগ", "শিশু", "গাইনি", "চোখ", "নাক-কান-গলা", "হাড় ও জোড়া", "চর্ম", "দাঁত", "স্নায়ু (নিউরো)", "কিডনি"];
 async function viewDoctors() {
-  const members = (await store.listMembers()).filter((m) => !m.archived);
+  const members = (await store.listMembers()).filter((m) => !m.archived && !m.deleting);
   const docs = new Map();
   for (const m of members) {
     let vs = [];
@@ -1870,10 +1877,12 @@ document.addEventListener("click", async (e) => {
     if (t.dataset.busy) return;
     t.dataset.busy = "1";
     try { await store.deleteMemberForever(t.dataset.id); toast("মুছে ফেলা হয়েছে"); showArchived = false; go("#members"); }
-    catch (e) { delete t.dataset.busy; toast("মোছা যায়নি, আবার চেষ্টা করুন"); }
+    catch (e) { console.error(e); delete t.dataset.busy; toast(e && e.incomplete ? "সব তথ্য মোছা যায়নি। সদস্য আর্কাইভে আছে, আবার চেষ্টা করুন" : "মোছা যায়নি, আবার চেষ্টা করুন"); }
     return;
   }
   if (act === "unarchive") {
+    const um = await store.getMember(t.dataset.id);
+    if (um && um.deleting) { toast("এই সদস্যের মোছা চলছে, ফেরানো যাবে না"); return; }
     await store.setArchived(t.dataset.id, false); toast("ফিরিয়ে আনা হয়েছে"); showArchived = false; go("#members");
   }
 });

@@ -27,7 +27,7 @@ rm -f /tmp/sn_syn.$$
 # ৩) সব স্যুট, তিন টাইম জোনে
 TZS="${TZS:-Asia/Dhaka America/Los_Angeles Pacific/Kiritimati}"
 for tz in $TZS; do
-  for s in t preg_t per_t dbl_t conc_t sw_t; do
+  for s in t preg_t per_t dbl_t conc_t sw_t del_t; do
     out="$(cd "$B" && REPO_ROOT="$ROOT" TZ="$tz" node "$s.mjs" 2>&1)"; code=$?
     last="$(printf '%s\n' "$out" | tail -1)"
     if [ $code -ne 0 ]; then

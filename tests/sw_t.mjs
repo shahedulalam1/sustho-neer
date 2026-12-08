@@ -23,6 +23,7 @@ function run(netFn, preloaded = {}, oldKeys = []) {
       const r = await p; r.bodyUsed = true; await Promise.all(waits); await new Promise((s) => setTimeout(s, 5)); return Object.assign(r, { waited: waits.length }); } };
 }
 const offline = async () => { throw new TypeError("offline"); };
+const CUR = src.match(/const CACHE = "([^"]+)"/)[1]; // বর্তমান ক্যাশের নাম sw.js থেকেই
 let sw, r;
 // ক) ৫xx: ক্যাশে ভালো কপি থাকলে সেটি, ক্যাশ অপরিবর্তিত
 sw = run(async () => new Resp(500, "ERR"), { "https://x.test/app.js": new Resp(200, "GOOD") });
@@ -49,7 +50,7 @@ ok("অফলাইনে পাতা খোলা → index.html", (await sw.f
 r = await sw.fetch("https://x.test/crop.js");
 ok("অফলাইনে ক্যাশে-নেই অন্য ফাইল → স্পষ্ট ব্যর্থতা, HTML নয়", r.isError === true && !String(r.body).includes("html"));
 // ছ) install: cache:"reload"; activate: পুরোনো ক্যাশ মোছে
-sw = run(async () => good, {}, ["sustho-neer-v1", "sustho-neer-v26"]);
+sw = run(async () => good, {}, ["sustho-neer-v1", CUR]);
 await new Promise((res) => { sw.handlers.install({ waitUntil: (p) => p.then(res) }); });
 ok("install-এ সব ফাইল cache:reload", sw.added && sw.added.length > 10 && sw.added.every((q) => q.cache === "reload"));
 await new Promise((res) => { sw.handlers.activate({ waitUntil: (p) => p.then(res) }); });
