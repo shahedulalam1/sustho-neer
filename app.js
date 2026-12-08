@@ -1058,7 +1058,7 @@ async function viewPreg(id, editing) {
       </div>
       ${postpartumCard(pi, true)}
       <p class="note-text">নবজাতকের জন্য “নতুন সদস্য” যোগ করে টিকা ও বৃদ্ধির হিসাব রাখতে পারেন।</p>
-      <button class="btn danger block" data-act="preg-end" data-mem="${esc(id)}">গর্ভাবস্থার তথ্য মুছে ফেলুন</button>
+      <button class="btn danger block" data-act="preg-end" data-mem="${esc(id)}">গর্ভাবস্থা শেষ, ইতিহাসে সরিয়ে রাখুন</button>
       <p class="note-text">এটি সাধারণ তথ্য, ডাক্তারের পরামর্শের বিকল্প নয়।</p>`;
     return;
   }
@@ -1120,7 +1120,7 @@ async function viewPreg(id, editing) {
     <div class="card"><h3 class="sec">ছোট কিন্তু জরুরি</h3><ul class="care">${BASICS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>
     <button class="btn ghost block" data-go="#addvisit-${esc(id)}" style="margin-bottom:12px">🩺 ডাক্তার দেখানো লিখে রাখুন</button>
     <button class="btn block" data-go="#delivered-${esc(id)}" style="margin-bottom:12px">👶 প্রসব হয়েছে, তারিখ লিখে রাখুন</button>
-    <button class="btn danger block" data-act="preg-end" data-mem="${esc(id)}">গর্ভাবস্থা শেষ, তথ্য মুছে ফেলুন</button>
+    <button class="btn danger block" data-act="preg-end" data-mem="${esc(id)}">গর্ভাবস্থা শেষ, ইতিহাসে সরিয়ে রাখুন</button>
     <p class="note-text">এটি সাধারণ তথ্য, ডাক্তারের পরামর্শের বিকল্প নয়।</p>`;
 }
 
@@ -1780,9 +1780,13 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (act === "preg-end") {
-    if (confirm("গর্ভাবস্থার তথ্য মুছে ফেলবেন? সাক্ষাতের টিক চিহ্নও যাবে।")) {
-      await store.saveMember({ id: t.dataset.mem, pregnancy: null });
-      toast("গর্ভাবস্থা শেষ করা হয়েছে। নতুন শিশুর জন্য “নতুন সদস্য” যোগ করুন"); go("#member-" + t.dataset.mem);
+    if (t.disabled) return;
+    if (confirm("গর্ভাবস্থা শেষ করে তথ্য ইতিহাসে সরিয়ে রাখবেন? কিছু মুছবে না, কিন্তু পাতায় আর দেখা যাবে না।")) {
+      t.disabled = true;
+      try {
+        await store.endPregnancy(t.dataset.mem, todayISO());
+        toast("গর্ভাবস্থা শেষ করা হয়েছে, তথ্য ইতিহাসে রাখা আছে"); go("#member-" + t.dataset.mem);
+      } catch (er) { console.error(er); t.disabled = false; toast(er.userMsg ? er.message : "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।"); }
     }
     return;
   }

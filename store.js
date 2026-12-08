@@ -233,6 +233,13 @@ export async function patchPregnancy(id, fields) {
     return { ok: true, patch: { pregnancy: { ...fields } } };
   });
 }
+// গর্ভাবস্থা শেষ: মোছে না, pregnancyHistory-তে সরায় (একই transaction-এ), তারপর সক্রিয় ঘর খালি করে।
+export async function endPregnancy(id, todayISO) {
+  return beginPregnancy(id, (m) => {
+    if (!m.pregnancy) return { ok: false, error: "গর্ভাবস্থার তথ্য আগেই সরানো হয়েছে।" };
+    return { ok: true, patch: { pregnancy: null, pregnancyHistory: [...(m.pregnancyHistory || []), { ...m.pregnancy, archivedAt: todayISO }] } };
+  });
+}
 // সাক্ষাতের টিক: want=true হলে যোগ, false হলে বাদ। arrayUnion/arrayRemove তাই দুই ফোনের আলাদা টিক হারায় না, অফলাইনেও জমে থাকে।
 export async function togglePregnancyDone(id, itemId, want) {
   if (!fb) {

@@ -73,6 +73,13 @@ await setP("d4", { ...base, done: ["w12", "w20"] });
 await st.beginPregnancy("d4", (fresh) => ({ ok: true, patch: { pregnancy: { ...(fresh.pregnancy || {}), edd: "2027-07-10", lmp: null, cycle: null, irregular: false, done: (fresh.pregnancy && fresh.pregnancy.done) || [] } } }));
 g = (await st.getMember("d4")).pregnancy;
 ok("তারিখ বদলায়, তাজা done থাকে", g.edd === "2027-07-10" && J(g.done) === J(["w12", "w20"]));
-// ৯) UI: সাক্ষাতের টিক বাটন ও প্রসব-সেভ আগের মতো কাজ করে (t.mjs এ আরও আছে)
+// ৯) গর্ভাবস্থা শেষ: ইতিহাসে সরে; আগের ইতিহাস অক্ষত; দ্বিতীয়বার করলে ব্যর্থ, কিছু হারায় না
+await st.saveMember({ id: "d4", pregnancy: { ...base, done: ["w12"] }, pregnancyHistory: [{ edd: "2020-01-01", archivedAt: "2020-02-01" }] });
+await st.endPregnancy("d4", today);
+m4 = await st.getMember("d4");
+ok("শেষ: সক্রিয় null, ইতিহাসে ২টি (পুরোনো অক্ষত)", m4.pregnancy === null && m4.pregnancyHistory.length === 2 && m4.pregnancyHistory[0].edd === "2020-01-01" && m4.pregnancyHistory[1].edd === base.edd && J(m4.pregnancyHistory[1].done) === J(["w12"]) && m4.pregnancyHistory[1].archivedAt === today);
+threw = null; try { await st.endPregnancy("d4", today); } catch (e) { threw = e; }
+ok("দ্বিতীয়বার শেষ করলে ব্যর্থ, ইতিহাস ২টিই", !!threw && threw.userMsg === true && (await st.getMember("d4")).pregnancyHistory.length === 2);
+// ১০) UI: সাক্ষাতের টিক বাটন ও প্রসব-সেভ আগের মতো কাজ করে (t.mjs এ আরও আছে)
 console.log(fails ? `\n${fails}টি ব্যর্থ` : "\nসব পরীক্ষা পাস");
 process.exit(fails ? 1 : 0);

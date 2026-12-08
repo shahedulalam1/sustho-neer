@@ -245,7 +245,7 @@ await go("#delivered-d2"); await els.get("dlf").onsubmit({ preventDefault(){} })
 const dq = (await st.getMember("d2")).pregnancy;
 check("প্রসবের তারিখ সেভ, বাকি তথ্য অক্ষত", JSON.stringify([dq.delivered, dq.edd, dq.lmp, dq.done]), ['["2026-12-01","2027-07-03","2026-09-24",["w12"]]'], []);
 html = await go("#preg-d2");
-check("প্রসবের পর পাতা", html, ["👶 প্রসব হয়েছে", "১ ডিসেম্বর ২০২৬", "৪ দিন আগে", "প্রসবের আসল তারিখ", "জানুয়ারি ২০২৭ – মার্চ ২০২৭", "মুছে ফেলুন", "#delivered-d2"], ["#editpreg", "লক্ষণ দেখলেই"]);
+check("প্রসবের পর পাতা", html, ["👶 প্রসব হয়েছে", "১ ডিসেম্বর ২০২৬", "৪ দিন আগে", "প্রসবের আসল তারিখ", "জানুয়ারি ২০২৭ – মার্চ ২০২৭", "ইতিহাসে সরিয়ে রাখুন", "#delivered-d2"], ["#editpreg", "লক্ষণ দেখলেই"]);
 check("প্রোফাইল কার্ডে প্রসব", await go("#member-d2"), ["👶 প্রসব হয়েছে", "৪ দিন আগে"]);
 html = await go("#delivered-d2");
 check("প্রসব ফর্মে আগের তারিখ ও মোছার বাটন", html, ['value="2026-12-01"', "ভুল হয়েছে, প্রসবের তারিখ মুছুন"]);
@@ -401,6 +401,8 @@ check("সাক্ষাৎ টিক", await go("#preg-d2"), ["✔ হয়�
 check("তারিখ বদলের ফর্ম", await go("#editpreg-d2"), ["তারিখ বদলান"]);
 await click(fake({ act:"preg-end", mem:"d2" })); await sleep(20);
 check("শেষ করলে কার্ড নেই", await go("#member-d2"), [], ["🤰 গর্ভাবস্থা"]);
+{ const q = await st.getMember("d2");
+  check("শেষ করলে ইতিহাসে সরে, সক্রিয় ঘর খালি", JSON.stringify([q.pregnancy, (q.pregnancyHistory || []).length, q.pregnancyHistory && q.pregnancyHistory[0].done, !!(q.pregnancyHistory && q.pregnancyHistory[0].edd), q.pregnancyHistory && q.pregnancyHistory[0].archivedAt]), ['[null,1,["w12"],true,"2026-12-05"]'], []); }
 const pp = await import("./pregnancy.mjs");
 const e3=(n,a,b)=>{ if(a!==b){fails++;console.log("✗",n,a,b);} else console.log("✓",n); };
 e3("EDD = LMP+280", pp.eddFromLmp("2026-01-01"), "2026-10-08");
