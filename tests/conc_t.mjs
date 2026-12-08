@@ -80,6 +80,15 @@ m4 = await st.getMember("d4");
 ok("শেষ: সক্রিয় null, ইতিহাসে ২টি (পুরোনো অক্ষত)", m4.pregnancy === null && m4.pregnancyHistory.length === 2 && m4.pregnancyHistory[0].edd === "2020-01-01" && m4.pregnancyHistory[1].edd === base.edd && J(m4.pregnancyHistory[1].done) === J(["w12"]) && m4.pregnancyHistory[1].archivedAt === today);
 threw = null; try { await st.endPregnancy("d4", today); } catch (e) { threw = e; }
 ok("দ্বিতীয়বার শেষ করলে ব্যর্থ, ইতিহাস ২টিই", !!threw && threw.userMsg === true && (await st.getMember("d4")).pregnancyHistory.length === 2);
-// ১০) UI: সাক্ষাতের টিক বাটন ও প্রসব-সেভ আগের মতো কাজ করে (t.mjs এ আরও আছে)
+// ১০) ইতিহাস পাতায় দেখা যায় (শেষ করার পর)
+{ await go("#preg-d4");
+  const h = appEl.innerHTML;
+  ok("শেষের পর পাতায় আগের গর্ভাবস্থার ইতিহাস", h.includes("আগের গর্ভাবস্থা (ইতিহাস)") && h.includes("প্রসবের সম্ভাব্য তারিখ") && h.includes("সাক্ষাৎ সম্পন্ন: ১টি") && h.includes("গর্ভাবস্থা শুরু করুন"), h.slice(0, 80));
+  ok("পুরোনো ইতিহাসও দেখায় (২টি)", (h.match(/সাক্ষাৎ সম্পন্ন/g) || []).length === 2);
+  await st.saveMember({ id: "d4", pregnancy: { ...base, done: [] }, pregnancyHistory: [] });
+  ok("ইতিহাস খালি হলে কার্ড নেই", !(await go("#preg-d4")).includes("আগের গর্ভাবস্থা (ইতিহাস)"));
+  await st.saveMember({ id: "d4", pregnancyHistory: [{ edd: "2020-01-01", archivedAt: "2020-02-01", done: [] }] });
+  ok("সক্রিয় গর্ভাবস্থার পাতাতেও ইতিহাস দেখায়", (await go("#preg-d4")).includes("আগের গর্ভাবস্থা (ইতিহাস)")); }
+// ১১) UI: সাক্ষাতের টিক বাটন ও প্রসব-সেভ আগের মতো কাজ করে (t.mjs এ আরও আছে)
 console.log(fails ? `\n${fails}টি ব্যর্থ` : "\nসব পরীক্ষা পাস");
 process.exit(fails ? 1 : 0);

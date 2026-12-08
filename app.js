@@ -994,6 +994,23 @@ async function viewDelivered(id) {
   if (undo) undo.onclick = () => { if (confirm("প্রসবের তারিখ মুছে গর্ভাবস্থার পাতায় ফিরবেন?")) save(null); };
 }
 
+// আগের গর্ভাবস্থার ইতিহাস (শুধু দেখা); মোছা বা বদলানো যায় না
+function pregHistoryCard(m) {
+  const list = Array.isArray(m.pregnancyHistory) ? m.pregnancyHistory : [];
+  if (!list.length) return "";
+  const rows = [...list].reverse().map((h) => {
+    const pi = h && isDate(h.edd) ? pregInfo(h, isDate(h.archivedAt) ? h.archivedAt : todayISO()) : null;
+    const lines = [];
+    if (pi) lines.push(`${pi.lmpEntered ? "শেষ মাসিকের প্রথম দিন" : "আনুমানিক শুরু"}: ${dateBn(pi.base)}`);
+    if (h && isDate(h.edd)) lines.push(`প্রসবের সম্ভাব্য তারিখ: ${dateBn(h.edd)}`);
+    if (h && isDate(h.delivered)) lines.push(`প্রসব হয়েছে: ${dateBn(h.delivered)}`);
+    lines.push(`সাক্ষাৎ সম্পন্ন: ${bn(((h && h.done) || []).length)}টি`);
+    if (h && isDate(h.archivedAt)) lines.push(`ইতিহাসে রাখা হয়েছে: ${dateBn(h.archivedAt)}`);
+    return `<div class="row" style="display:block;padding:8px 0;border-top:1px solid var(--line, #0001)">${lines.map((l) => `<div class="sub">${esc(l)}</div>`).join("")}</div>`;
+  }).join("");
+  return `<div class="card"><h3 class="sec">🗂️ আগের গর্ভাবস্থা (ইতিহাস)</h3>${rows}</div>`;
+}
+
 async function viewPreg(id, editing) {
   const m = await store.getMember(id);
   if (!m) return go("#members");
@@ -1012,6 +1029,7 @@ async function viewPreg(id, editing) {
         <div class="err" id="perr"></div>
         <button class="btn block" type="submit" id="psave">সেভ করুন</button>
       </form>
+      ${pg ? "" : pregHistoryCard(m)}
       <p class="note-text">শেষ মাসিকের তারিখ থেকে ২৮০ দিন (৪০ সপ্তাহ) ধরে সম্ভাব্য তারিখ হিসাব হয়; চক্র ২৮ দিনের বেশি বা কম হলে সেই অনুযায়ী মেলানো হয়। আলট্রাসাউন্ডে ডাক্তার অন্য তারিখ দিলে সেটাই দিন।</p>`;
     document.getElementById("pgf").onsubmit = async (e) => {
       e.preventDefault();
@@ -1057,6 +1075,7 @@ async function viewPreg(id, editing) {
         <button class="link-btn" data-go="#delivered-${esc(id)}">প্রসবের তারিখ বদলান</button>
       </div>
       ${postpartumCard(pi, true)}
+      ${pregHistoryCard(m)}
       <p class="note-text">নবজাতকের জন্য “নতুন সদস্য” যোগ করে টিকা ও বৃদ্ধির হিসাব রাখতে পারেন।</p>
       <button class="btn danger block" data-act="preg-end" data-mem="${esc(id)}">গর্ভাবস্থা শেষ, ইতিহাসে সরিয়ে রাখুন</button>
       <p class="note-text">এটি সাধারণ তথ্য, ডাক্তারের পরামর্শের বিকল্প নয়।</p>`;
@@ -1118,6 +1137,7 @@ async function viewPreg(id, editing) {
       <p class="note-text">WHO কমপক্ষে ৮ বার সাক্ষাৎ করতে বলে। বাংলাদেশে অন্তত ৪ বার মানসম্মত সেবা নেওয়ার কথা বলা হয়। ডাক্তার অন্য সময় দিলে তাঁর কথাই মানুন।</p>
     </div>
     <div class="card"><h3 class="sec">ছোট কিন্তু জরুরি</h3><ul class="care">${BASICS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>
+    ${pregHistoryCard(m)}
     <button class="btn ghost block" data-go="#addvisit-${esc(id)}" style="margin-bottom:12px">🩺 ডাক্তার দেখানো লিখে রাখুন</button>
     <button class="btn block" data-go="#delivered-${esc(id)}" style="margin-bottom:12px">👶 প্রসব হয়েছে, তারিখ লিখে রাখুন</button>
     <button class="btn danger block" data-act="preg-end" data-mem="${esc(id)}">গর্ভাবস্থা শেষ, ইতিহাসে সরিয়ে রাখুন</button>
