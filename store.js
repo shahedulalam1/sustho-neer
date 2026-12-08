@@ -195,6 +195,59 @@ export async function saveMember(m) {
   });
   return ref.id;
 }
+// ---------- গর্ভাবস্থা: একসঙ্গে দুই ফোনে লিখলে একটি অন্যটিকে মুছে না দেয় ----------
+// fn(ताজা সদস্য) → { ok, patch } বা { ok:false, error }। Firestore-এ transaction-এর ভেতরে তাজা তথ্য পড়ে হিসাব হয়।
+// transaction অফলাইনে চলে না: তখন ব্যর্থ হয় (চুপচাপ জমে থাকে না) এবং ব্যবহারকারী আবার চেষ্টা করেন।
+const ruleErr = (msg) => { const e = new Error(msg); e.userMsg = true; return e; };
+export async function beginPregnancy(id, fn) {
+  if (!fb) {
+    const cur = mem.find((x) => x.id === id);
+    if (!cur) throw new Error("সদস্য পাওয়া যায়নি");
+    const r = fn(structuredClone(cur));
+    if (!r.ok) throw ruleErr(r.error);
+    // Firestore-এর setDoc(merge:true)-এর মতো: ভেতরের map মিশে যায়, array বদলে যায়
+    const isMap = (v) => v && typeof v === "object" && !Array.isArray(v);
+    const mix = (a, b) => { const o = { ...a }; for (const k of Object.keys(b)) o[k] = isMap(b[k]) && isMap(a && a[k]) ? mix(a[k], b[k]) : b[k]; return o; };
+    mem = mem.map((x) => (x.id === id ? mix(x, r.patch) : x));
+    demoSave(mem);
+    return r;
+  }
+  const ref = fb.F.doc(fb.db, "members", id);
+  return fb.F.runTransaction(fb.db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("সদস্য পাওয়া যায়নি");
+    const r = fn({ id, ...snap.data() });
+    if (!r.ok) throw ruleErr(r.error);
+    tx.set(ref, r.patch, { merge: true });
+    return r;
+  });
+}
+// শুধু অনুমোদিত ঘর বদলায়; done ও অন্য ঘর ছোঁয় না। গর্ভাবস্থা না থাকলে নতুন করে তৈরি করে না।
+const PREG_FIELDS = ["edd", "lmp", "cycle", "irregular", "delivered"];
+export async function patchPregnancy(id, fields) {
+  const keys = Object.keys(fields);
+  const bad = keys.find((k) => !PREG_FIELDS.includes(k));
+  if (bad) throw new Error("অনুমোদিত নয়: " + bad);
+  return beginPregnancy(id, (m) => {
+    if (!m.pregnancy || !m.pregnancy.edd) return { ok: false, error: "গর্ভাবস্থার তথ্য আর নেই। পাতাটি নতুন করে খুলুন।" };
+    return { ok: true, patch: { pregnancy: { ...fields } } };
+  });
+}
+// সাক্ষাতের টিক: want=true হলে যোগ, false হলে বাদ। arrayUnion/arrayRemove তাই দুই ফোনের আলাদা টিক হারায় না, অফলাইনেও জমে থাকে।
+export async function togglePregnancyDone(id, itemId, want) {
+  if (!fb) {
+    mem = mem.map((x) => {
+      if (x.id !== id || !x.pregnancy) return x;
+      const set = new Set(x.pregnancy.done || []);
+      if (want) set.add(itemId); else set.delete(itemId);
+      return { ...x, pregnancy: { ...x.pregnancy, done: [...set] } };
+    });
+    demoSave(mem);
+    return;
+  }
+  const { updateDoc, doc, arrayUnion, arrayRemove } = fb.F;
+  await updateDoc(doc(fb.db, "members", id), { "pregnancy.done": want ? arrayUnion(itemId) : arrayRemove(itemId) });
+}
 // নতুন-তৈরির ফর্ম খোলার সময় একবার ডাকা হয়: স্থির আইডি ও createdAt।
 // একই ড্রাফটে বারবার লিখলে একই নথি লেখা হয়, তাই দ্রুত দুবার চাপ বা পুনরায়-চেষ্টায় ডুপ্লিকেট হয় না।
 export function newDraft() {

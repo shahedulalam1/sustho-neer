@@ -1,5 +1,5 @@
 // সহজ অফলাইন ক্যাশ: অ্যাপের ফাইলগুলো একবার লোড হলে ইন্টারনেট ছাড়াও খুলবে।
-const CACHE = "sustho-neer-v22";
+const CACHE = "sustho-neer-v23";
 const FILES = ["./", "index.html", "styles.css", "app.js", "store.js", "reminders.js", "health.js", "childcare.js", "pregnancy.js", "costs.js", "crop.js", "periods.js", "firebase-config.js", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "favicon.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

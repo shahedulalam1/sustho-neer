@@ -86,7 +86,7 @@ export function startPregnancy({ member, lmp, cycle, today, archiveOld }) {
   if (lmp > today) return { ok: false, error: "শেষ মাসিকের তারিখ আজকের পরে হতে পারে না।" };
   if (diff(lmp, today) > 301) return { ok: false, error: "তারিখটি ঠিক মনে হচ্ছে না (৪৩ সপ্তাহের বেশি আগে)।" };
   const c = validCycle(cycle);
-  const old = member && member.pregnancy;
+  const old = member && member.pregnancy && member.pregnancy.edd ? member.pregnancy : null; // শুধু done-সহ ভাঙা খোসা পুরোনো ধরা হয় না
   const pi = old ? pregInfo(old, today) : null;
   if (pi && !pi.delivered) return { ok: false, error: "এই সদস্যের গর্ভাবস্থার তথ্য আগেই চালু আছে। নতুন করে শুরু করা যাবে না।", active: true };
   const patch = {

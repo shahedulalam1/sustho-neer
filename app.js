@@ -929,13 +929,17 @@ async function viewStartPreg(id) {
     if (!f.get("confirm")) { err.textContent = "নিশ্চিত করার ঘরে টিক দিন।"; return; }
     const cycleRaw = String(f.get("cycle") || "").trim();
     if (cycleRaw && validCycle(cycleRaw) == null) { err.textContent = "চক্র ২১ থেকে ৪৫ দিনের মধ্যে হতে হবে।"; return; }
-    const r = startPregnancy({ member: m, lmp: String(f.get("lmp") || ""), cycle: cycleRaw, today, archiveOld: !!f.get("archive") });
+    const lmpV = String(f.get("lmp") || ""), archiveOld = !!f.get("archive");
+    const r = startPregnancy({ member: m, lmp: lmpV, cycle: cycleRaw, today, archiveOld });
     if (!r.ok) { err.textContent = r.error; return; }
     if (!confirm(`গর্ভাবস্থা চালু করবেন? শেষ মাসিকের প্রথম দিন ${dateBn(f.get("lmp"))}, সম্ভাব্য প্রসব ${dateBn(r.patch.pregnancy.edd)}।`)) return;
     if (btn.disabled) return;
     btn.disabled = true;
-    try { await store.saveMember({ id, ...r.patch }); toast("গর্ভাবস্থা চালু হয়েছে ✔"); go("#preg-" + id); }
-    catch (er) { console.error(er); btn.disabled = false; err.textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+    try {
+      // তাজা তথ্যে আবার নিয়ম দেখে লেখা হয়: অন্য ফোনে এর মধ্যে গর্ভাবস্থা চালু হলে এটি ব্যর্থ হয়, মুছে দেয় না
+      await store.beginPregnancy(id, (fresh) => startPregnancy({ member: fresh, lmp: lmpV, cycle: cycleRaw, today, archiveOld }));
+      toast("গর্ভাবস্থা চালু হয়েছে ✔"); go("#preg-" + id);
+    } catch (er) { console.error(er); btn.disabled = false; err.textContent = er.userMsg ? er.message : "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।"; }
   };
 }
 
@@ -972,10 +976,10 @@ async function viewDelivered(id) {
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      await store.saveMember({ id, pregnancy: { ...m.pregnancy, delivered: value } });
+      await store.patchPregnancy(id, { delivered: value });
       toast("সেভ হয়েছে ✔");
       go("#preg-" + id);
-    } catch (er) { console.error(er); btn.disabled = false; document.getElementById("dlerr").textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+    } catch (er) { console.error(er); btn.disabled = false; document.getElementById("dlerr").textContent = er.userMsg ? er.message : "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।"; }
   };
   document.getElementById("dlf").onsubmit = (e) => {
     e.preventDefault();
@@ -1035,10 +1039,10 @@ async function viewPreg(id, editing) {
       if (p.days < 0 || p.days > 301) { err.textContent = "তারিখটি ঠিক মনে হচ্ছে না (বর্তমান গর্ভাবস্থার জন্য ০–৪৩ সপ্তাহের মধ্যে হতে হবে)।"; return; }
       document.getElementById("psave").disabled = true;
       try {
-        await store.saveMember({ id, pregnancy: { ...(pg || {}), edd, lmp: useLmp ? lmp : null, cycle, irregular, done: pg ? pg.done || [] : [] } });
+        await store.beginPregnancy(id, (fresh) => ({ ok: true, patch: { pregnancy: { ...(fresh.pregnancy || {}), edd, lmp: useLmp ? lmp : null, cycle, irregular, done: (fresh.pregnancy && fresh.pregnancy.done) || [] } } }));
         toast("সেভ হয়েছে ✔");
         go("#preg-" + id);
-      } catch (er) { console.error(er); document.getElementById("psave").disabled = false; err.textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+      } catch (er) { console.error(er); document.getElementById("psave").disabled = false; err.textContent = er.userMsg ? er.message : "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।"; }
     };
     return;
   }
@@ -1748,9 +1752,10 @@ document.addEventListener("click", async (e) => {
   }
   if (act === "anc-toggle") {
     const mm = await store.getMember(t.dataset.mem);
-    const done = new Set((mm.pregnancy && mm.pregnancy.done) || []);
-    if (done.has(t.dataset.id)) done.delete(t.dataset.id); else done.add(t.dataset.id);
-    await store.saveMember({ id: mm.id, pregnancy: { ...mm.pregnancy, done: [...done] } });
+    if (!mm || !mm.pregnancy) return render();
+    const want = !((mm.pregnancy.done || []).includes(t.dataset.id));
+    try { await store.togglePregnancyDone(mm.id, t.dataset.id, want); }
+    catch (er) { console.error(er); toast("সেভ করা যায়নি"); }
     return render();
   }
   if (act === "ptest") {
