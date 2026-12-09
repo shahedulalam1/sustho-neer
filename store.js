@@ -290,7 +290,7 @@ export async function setArchived(id, archived) {
 }
 
 // সদস্য ও তার সব তথ্য স্থায়ীভাবে মোছা। বিস্তারিত নিয়ম fsops.js-এ (চিহ্ন → ব্যাচে মোছা → যাচাই → সবশেষে সদস্য)।
-export async function deleteMemberForever(id) {
+export async function deleteMemberForever(id, expectName) {
   if (!fb) {
     mem = mem.filter((x) => x.id !== id);
     demoSave(mem);
@@ -299,7 +299,7 @@ export async function deleteMemberForever(id) {
     }
     return;
   }
-  await purgeMemberDocs(fb.F, fb.db, id);
+  await purgeMemberDocs(fb.F, fb.db, id, { expectName });
 }
 
 // ---------- ওষুধ ----------

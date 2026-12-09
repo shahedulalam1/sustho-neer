@@ -1876,8 +1876,17 @@ document.addEventListener("click", async (e) => {
     if (typed.trim() !== String(mm.name).trim()) { toast("নাম মেলেনি, কিছু মোছা হয়নি"); return; }
     if (t.dataset.busy) return;
     t.dataset.busy = "1";
-    try { await store.deleteMemberForever(t.dataset.id); toast("মুছে ফেলা হয়েছে"); showArchived = false; go("#members"); }
-    catch (e) { console.error(e); delete t.dataset.busy; toast(e && e.incomplete ? "সব তথ্য মোছা যায়নি। সদস্য আর্কাইভে আছে, আবার চেষ্টা করুন" : "মোছা যায়নি, আবার চেষ্টা করুন"); }
+    try { await store.deleteMemberForever(t.dataset.id, mm.name); toast("মুছে ফেলা হয়েছে"); showArchived = false; go("#members"); }
+    catch (e) {
+      console.error(e);
+      const c = e && e.code;
+      toast(c === "offline" || c === "timeout" ? "ইন্টারনেট সমস্যা, মোছা শেষ হয়নি। সংযোগ ঠিক হলে আবার চেষ্টা করুন"
+        : c === "incomplete" ? "সব তথ্য মোছা যায়নি। সদস্য আর্কাইভে আছে, আবার চেষ্টা করুন"
+        : c === "unconfirmed" ? "মোছা সার্ভার নিশ্চিত করেনি। একটু পরে তালিকা দেখুন, দরকারে আবার চেষ্টা করুন"
+        : c === "busy" ? "মোছা এখনো চলছে, একটু অপেক্ষা করুন"
+        : c === "name-mismatch" || c === "not-archived" ? "সদস্যের তথ্য বদলে গেছে, কিছু মোছা হয়নি। পাতা নতুন করে খুলুন"
+        : "মোছা যায়নি, আবার চেষ্টা করুন");
+    } finally { delete t.dataset.busy; }
     return;
   }
   if (act === "unarchive") {
