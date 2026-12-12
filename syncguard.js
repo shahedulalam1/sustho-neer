@@ -1,0 +1,59 @@
+// অমীমাংসিত সেভের যাচাই (P2-d)। সবকিছু শুধু-পড়া: কোনো লেখা, ক্যাশ/সেশন বদল বা Firebase auth কল নেই।
+// গুরুত্বপূর্ণ: waitForPendingWrites resolve হওয়া মানে লেখাগুলোর নিষ্পত্তি হয়েছে, গ্রহণ হয়েছে এমন নয় (প্রত্যাখ্যানও নিষ্পত্তি)।
+// তাই এই ফাইলের ফলাফল কখনো "সেভ সফল" বোঝায় না: settled = "কিছু আটকে নেই", আর বার্তা অ্যাপ নিরপেক্ষ রাখে।
+
+// wait: () => Promise (না থাকলে settled)। ফল: { first, final }
+//   first : ms-এর মধ্যে "settled" | "error", নইলে "hung"
+//   final : শেষ পর্যন্ত "settled" | "error" (কখনো reject করে না)
+export function probe(wait, { ms = 1500, setT = setTimeout, clearT = clearTimeout } = {}) {
+  let p;
+  try { p = Promise.resolve(wait ? wait() : undefined); } catch (e) { p = Promise.reject(e); }
+  const final = p.then(() => "settled", () => "error");
+  const first = new Promise((resolve) => {
+    const t = setT(() => resolve("hung"), ms);
+    final.then((s) => { clearT(t); resolve(s); });
+  });
+  return { first, final };
+}
+
+// P-1-এর জন্যও: এই মুহূর্তে অমীমাংসিত কিছু আছে কিনা। unresolved = লেজারে কিছু আছে, অথবা Firestore settled নয় (ঝুলে/ত্রুটি/অজানা)।
+export async function getSyncState({ ledger, marker, wait, ms = 1500, setT, clearT }) {
+  const snap = ledger.snapshot();
+  const { first } = probe(wait, { ms, setT, clearT });
+  const firestore = await first;
+  return {
+    ledger: snap,
+    marker: { set: marker.isSet(), carried: marker.isCarried() },
+    firestore,
+    unresolved: snap.unresolved > 0 || firestore !== "settled",
+  };
+}
+
+// অ্যাপ খোলার সময়: আগের সেশনের চিহ্ন (carried) না থাকলে কিছু করে না।
+// kind: "none" | "settled" | "hung" | "error"; hung হলে final দিয়ে শেষ ফল জানা যায়।
+export async function startupCheck({ marker, wait, ms = 4000, setT, clearT }) {
+  if (!marker.isCarried()) return { kind: "none", final: Promise.resolve("settled") };
+  const { first, final } = probe(wait, { ms, setT, clearT });
+  const kind = await first;
+  return { kind, final };
+}
+
+// লগআউট-প্রবাহ। state(): getSyncState-এর ফল। অমীমাংসিত হলে signOut ডাকা হয় না, শুধু ঘর দেখায়।
+// stay(): কেবল ঘর বন্ধ করে, আর কিছু না। force(): ব্যবহারকারী স্পষ্ট "তবুও লগআউট" বাছলে।
+export function createLogoutFlow({ state, showDialog, hideDialog, signOut }) {
+  let busy = false;
+  return {
+    async request() {
+      if (busy) return "busy";
+      busy = true;
+      try {
+        let st; try { st = await state(); } catch (e) { st = { unresolved: true }; }
+        if (st.unresolved) { showDialog(); return "asked"; }
+        await signOut();
+        return "done";
+      } finally { busy = false; }
+    },
+    stay() { hideDialog(); return "stayed"; },
+    async force() { hideDialog(); await signOut(); return "done"; },
+  };
+}

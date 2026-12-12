@@ -195,6 +195,12 @@ legend { padding: 0 8px; font-weight: 700; color: var(--brand-dark); }
 .sync-fail { background: var(--red-soft); color: var(--red); border-radius: 14px; padding: 10px 12px; margin: 8px 0 4px; }
 .sync-btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 .sync-btns .btn { padding: 6px 14px; font-size: .9rem; }
+.sync-carry { background: var(--amber-soft); color: var(--amber); border-radius: 14px; padding: 10px 12px; margin: 8px 0 4px; }
+.dlg { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.dlg[hidden] { display: none; }
+.dlg-back { position: absolute; inset: 0; background: rgba(0, 0, 0, .5); }
+.dlg-box { position: relative; background: var(--card); color: var(--text); border-radius: var(--radius); padding: 20px; max-width: 420px; width: 100%; box-shadow: var(--shadow); }
+.dlg-box p { margin: 0 0 8px; }
 .center { text-align: center; }
 .loading { text-align: center; color: var(--muted); padding: 60px 0; }
 

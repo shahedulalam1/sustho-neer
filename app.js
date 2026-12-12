@@ -6,7 +6,8 @@ import { predict, validatePeriod, startPregnancy, pregState, sortPeriods, TEST_L
 import { MAX_ZOOM, baseScale, clampOffset, cropRect } from "./crop.js";
 import { SCHEDULE, WHEN_ORDER, buildVaxList, nextVax, careFor, CARE } from "./childcare.js";
 import { createFeedback, createMarker } from "./savefeedback.js";
-import { PENDING_MSG, STEP_READING, STEP_LATEST, approxBytes, savedText, submitErrorText, lateFailText, syncBarHtml } from "./syncui.js";
+import { PENDING_MSG, STEP_READING, STEP_LATEST, approxBytes, savedText, submitErrorText, lateFailText, syncBarHtml, carryBarHtml, logoutDialogHtml } from "./syncui.js";
+import { getSyncState, startupCheck, createLogoutFlow } from "./syncguard.js";
 import { UNIT_LABEL, SUGAR_CTX, bpStatus, sugarStatus, sortAsc, readingText, readingStatus, chartSvg } from "./health.js";
 
 const $app = document.getElementById("app");
@@ -33,9 +34,10 @@ function toast(msg) {
 const $sync = document.getElementById("syncbar");
 const marker = createMarker({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k) }, "sn_unsynced");
 let syncInfo = { snap: { pending: 0, failed: 0, running: 0, unresolved: 0 }, list: [] };
+let carryKind = null; // আগের সেশনের অমীমাংসিত সেভের সতর্কতা: null | "hung" | "settled" | "unknown"
 function renderSync() {
   if (!$sync) return;
-  const h = syncBarHtml(syncInfo.snap, syncInfo.list, { esc, bn });
+  const h = carryBarHtml(carryKind, { esc }) + syncBarHtml(syncInfo.snap, syncInfo.list, { esc, bn });
   $sync.innerHTML = h;
   $sync.hidden = !h;
 }
@@ -44,6 +46,29 @@ const feedback = createFeedback({
   onSynced: (v) => toast(`${v.label}: সিঙ্ক হয়েছে ✔`),
   onLateFail: (v) => toast(`${v.label}: ${lateFailText(v)}`),
 });
+// অ্যাপ খোলার যাচাই (একবার)। waitForPendingWrites-এর resolve কখনো "সফল" বলে দেখানো হয় না, শুধু নিরপেক্ষ বার্তা।
+let startupChecked = false;
+async function runStartupCheck() {
+  const r = await startupCheck({ marker, wait: store.waitForPendingWrites });
+  if (r.kind === "none") return;
+  const finish = (k) => {
+    carryKind = k;
+    if (k === "settled") { marker.releaseCarried(); marker.sync(feedback.snapshot()); }
+    renderSync();
+  };
+  if (r.kind === "hung") { carryKind = "hung"; renderSync(); const f = await r.final; finish(f === "settled" ? "settled" : "unknown"); }
+  else finish(r.kind === "settled" ? "settled" : "unknown");
+}
+
+// লগআউট-গার্ড: অমীমাংসিত থাকলে "তবুও লগআউট" ছাড়া signOut হয় না। "থাকুন" শুধু ঘর বন্ধ করে।
+const $dlg = document.getElementById("dlg");
+const logoutFlow = createLogoutFlow({
+  state: () => getSyncState({ ledger: feedback, marker, wait: store.waitForPendingWrites }),
+  showDialog: () => { if (!$dlg) return; $dlg.innerHTML = logoutDialogHtml({ esc }); $dlg.hidden = false; try { document.getElementById("dlgstay").focus(); } catch (e) { /* ignore */ } },
+  hideDialog: () => { if (!$dlg) return; $dlg.hidden = true; $dlg.innerHTML = ""; },
+  signOut: () => store.logout(),
+});
+
 // run: ফাংশন, বা ধাপের তালিকা [{name, run, idempotent}]। ফল: { state: "synced" | "pending" }; তাড়াতাড়ি ব্যর্থ হলে throw।
 const saveWith = (label, run, { path = null, payload = null } = {}) => feedback.submit(label, run, { path, bytes: payload ? approxBytes(payload) : 0 });
 
@@ -1765,7 +1790,10 @@ document.addEventListener("click", async (e) => {
   if (act === "back") return history.length > 1 ? history.back() : go("#members");
   if (act === "soon") return toast("এটি পরের ধাপে আসছে");
   if (act === "toggle-archived") { showArchived = !showArchived; return render(); }
-  if (act === "logout") { await store.logout(); return; }
+  if (act === "logout") { try { await logoutFlow.request(); } catch (er) { console.error(er); toast("লগআউট করা যায়নি"); } return; }
+  if (act === "logout-stay") { logoutFlow.stay(); return; }
+  if (act === "logout-force") { try { await logoutFlow.force(); } catch (er) { console.error(er); toast("লগআউট করা যায়নি"); } return; }
+  if (act === "carry-dismiss") { carryKind = null; marker.releaseCarried(); marker.sync(feedback.snapshot()); renderSync(); return; }
   if (act === "clear-demo") {
     if (confirm("নমুনা তথ্য মুছে ফেলবেন? এরপর নিজেদের সদস্য যোগ করতে পারবেন।")) { store.clearDemo(); render(); }
     return;
@@ -1948,6 +1976,7 @@ store.init((s) => {
   session = { ...session, ...s, ready: true };
   if (s.user === null && !s.demo) location.hash = "";
   render();
+  if ((s.demo || s.user) && !startupChecked) { startupChecked = true; runStartupCheck().catch((e) => console.error(e)); }
 }).catch((e) => {
   console.error(e);
   $app.innerHTML = `<div class="card"><p class="err">অ্যাপ চালু করা যায়নি। firebase-config.js ঠিক আছে কিনা দেখুন।</p></div>`;

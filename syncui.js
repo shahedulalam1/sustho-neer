@@ -51,3 +51,26 @@ export function syncBarHtml(snap, list, { esc, bn }) {
   }
   return h;
 }
+
+// ---------- অ্যাপ খোলার সতর্কতা (আগের সেশনের অমীমাংসিত সেভ) ----------
+// settled-এর বার্তাও নিরপেক্ষ: নিষ্পত্তি হয়েছে, কিন্তু গ্রহণ না প্রত্যাখ্যান জানি না। তাই ✔, "সফল", "সিঙ্ক হয়েছে" নেই।
+export const CARRY_TEXT = {
+  hung: "⏳ আগের কিছু সেভ এখনো নিশ্চিত নয়। ইন্টারনেট ঠিক থাকলে অ্যাপ খোলা রাখুন।",
+  settled: "আগের অমীমাংসিত সেভের প্রক্রিয়া শেষ হয়েছে। গুরুত্বপূর্ণ তথ্য একবার দেখে নিন।",
+  unknown: "আগের কিছু সেভ নিশ্চিত কিনা জানা যায়নি। গুরুত্বপূর্ণ তথ্য একবার দেখে নিন।",
+};
+export function carryBarHtml(kind, { esc }) {
+  if (!kind || !CARRY_TEXT[kind]) return "";
+  const btn = kind === "hung" ? "" : `<div class="sync-btns"><button class="btn ghost" data-act="carry-dismiss">ঠিক আছে</button></div>`;
+  return `<div class="sync-carry"><div>${esc(CARRY_TEXT[kind])}</div>${btn}</div>`;
+}
+
+// ---------- লগআউট নিশ্চিতকরণ ঘর ----------
+// backdrop ও box আলাদা (sibling), যাতে box-এর ভেতরের চাপ backdrop-এর "থাকুন" ধরা না পড়ে।
+export const LOGOUT_TEXT = "কিছু সেভ এখনো সার্ভারে পৌঁছায়নি। এখন লগআউট করলে সেগুলোর কী হবে নিশ্চিত নয়।";
+export function logoutDialogHtml({ esc }) {
+  return `<div class="dlg-back" data-act="logout-stay"></div>` +
+    `<div class="dlg-box"><p id="dlgmsg">${esc(LOGOUT_TEXT)}</p><div class="sync-btns">` +
+    `<button class="btn" data-act="logout-stay" id="dlgstay">থাকুন</button>` +
+    `<button class="btn ghost" data-act="logout-force">তবুও লগআউট</button></div></div>`;
+}

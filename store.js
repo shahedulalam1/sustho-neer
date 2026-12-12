@@ -166,6 +166,9 @@ export async function loginGoogle() {
   }
 }
 export async function logout() { if (fb) await fb.A.signOut(fb.auth); }
+// অমীমাংসিত লেখা নিষ্পত্তি হওয়া পর্যন্ত অপেক্ষা (শুধু-পড়া, কিছু লেখে না)। resolve মানে নিষ্পত্তি; গ্রহণ না প্রত্যাখ্যান তা জানায় না।
+// ডেমো মোডে সঙ্গে সঙ্গে resolve; ব্যবহারকারী বদলালে reject করতে পারে।
+export function waitForPendingWrites() { if (!fb) return Promise.resolve(); return fb.F.waitForPendingWrites(fb.db); }
 
 // ---------- সদস্য ----------
 export async function listMembers() {
