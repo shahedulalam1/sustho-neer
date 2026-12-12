@@ -5,6 +5,8 @@ import { visitTotal, visitFee, visitMed, visitTest, PERIODS, inPeriod, money, su
 import { predict, validatePeriod, startPregnancy, pregState, sortPeriods, TEST_LABEL, REGULAR_RANGE } from "./periods.js";
 import { MAX_ZOOM, baseScale, clampOffset, cropRect } from "./crop.js";
 import { SCHEDULE, WHEN_ORDER, buildVaxList, nextVax, careFor, CARE } from "./childcare.js";
+import { createFeedback, createMarker } from "./savefeedback.js";
+import { PENDING_MSG, STEP_READING, STEP_LATEST, approxBytes, savedText, submitErrorText, lateFailText, syncBarHtml } from "./syncui.js";
 import { UNIT_LABEL, SUGAR_CTX, bpStatus, sugarStatus, sortAsc, readingText, readingStatus, chartSvg } from "./health.js";
 
 const $app = document.getElementById("app");
@@ -24,6 +26,26 @@ function toast(msg) {
   $toast.classList.add("show");
   setTimeout(() => $toast.classList.remove("show"), 2200);
 }
+
+// ---------- সেভের অবস্থা: Synced / Pending / Syncing / Failed ----------
+// saveWith শুধু নিচের তালিকার লেখায় ব্যবহার হয়: সদস্য/ওষুধ/রিডিং/টিকা, গর্ভাবস্থার patch/টিক, আর্কাইভ।
+// ভিজিট, পিরিয়ড (addPeriod/updatePeriod/savePeriodSettings/পরীক্ষার ফল), transaction ও মোছা-কল এর বাইরে।
+const $sync = document.getElementById("syncbar");
+const marker = createMarker({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k) }, "sn_unsynced");
+let syncInfo = { snap: { pending: 0, failed: 0, running: 0, unresolved: 0 }, list: [] };
+function renderSync() {
+  if (!$sync) return;
+  const h = syncBarHtml(syncInfo.snap, syncInfo.list, { esc, bn });
+  $sync.innerHTML = h;
+  $sync.hidden = !h;
+}
+const feedback = createFeedback({
+  onChange: (snap, list) => { marker.sync(snap); syncInfo = { snap, list }; renderSync(); },
+  onSynced: (v) => toast(`${v.label}: সিঙ্ক হয়েছে ✔`),
+  onLateFail: (v) => toast(`${v.label}: ${lateFailText(v)}`),
+});
+// run: ফাংশন, বা ধাপের তালিকা [{name, run, idempotent}]। ফল: { state: "synced" | "pending" }; তাড়াতাড়ি ব্যর্থ হলে throw।
+const saveWith = (label, run, { path = null, payload = null } = {}) => feedback.submit(label, run, { path, bytes: payload ? approxBytes(payload) : 0 });
 
 function ageParts(dob) {
   if (!dob) return null;
@@ -565,14 +587,14 @@ async function viewMedForm(memberId, medId) {
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      if (med) await store.saveMedicine(memberId, data);
-      else await store.createMedicine(memberId, draft, data);
-      toast("সেভ হয়েছে ✔");
+      const res = await saveWith("ওষুধ", () => (med ? store.saveMedicine(memberId, data) : store.createMedicine(memberId, draft, data)),
+        { path: `members/${memberId}/medicines/${med ? med.id : draft.id}`, payload: data });
+      toast(savedText(res.state));
       go("#meds-" + memberId);
     } catch (er) {
       console.error(er);
       btn.disabled = false;
-      err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
+      err.textContent = submitErrorText(er);
     }
   };
 }
@@ -724,14 +746,16 @@ async function viewRecForm(id, typeIn) {
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      await store.createReading(id, draft, r);
-      await syncLatest(id, type);
-      toast("সেভ হয়েছে ✔");
+      const res = await saveWith("রিডিং", [
+        { name: STEP_READING, run: () => store.createReading(id, draft, r), idempotent: true },
+        { name: STEP_LATEST, run: () => syncLatest(id, type), idempotent: true },
+      ], { path: `members/${id}/readings/${draft.id}`, payload: r });
+      toast(savedText(res.state));
       go(`#records-${id}.${type}`);
     } catch (er) {
       console.error(er);
       btn.disabled = false;
-      err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
+      err.textContent = submitErrorText(er);
     }
   };
 }
@@ -983,10 +1007,10 @@ async function viewDelivered(id) {
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      await store.patchPregnancy(id, { delivered: value });
-      toast("সেভ হয়েছে ✔");
+      const res = await saveWith("প্রসবের তারিখ", () => store.patchPregnancy(id, { delivered: value }), { path: `members/${id}:pregnancy-delivered` });
+      toast(savedText(res.state));
       go("#preg-" + id);
-    } catch (er) { console.error(er); btn.disabled = false; document.getElementById("dlerr").textContent = er.userMsg ? er.message : "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।"; }
+    } catch (er) { console.error(er); btn.disabled = false; document.getElementById("dlerr").textContent = submitErrorText(er); }
   };
   document.getElementById("dlf").onsubmit = (e) => {
     e.preventDefault();
@@ -1217,10 +1241,10 @@ async function viewGiveVax(memberId, key) {
     const f = new FormData(document.getElementById("gvf"));
     const date = f.get("date") || todayISO();
     try {
-      await store.setVaccine(memberId, key, { date, approx: false });
-      toast("সেভ হয়েছে ✔");
+      const res = await saveWith("টিকা", () => store.setVaccine(memberId, key, { date, approx: false }), { path: `members/${memberId}/vaccines/${key}` });
+      toast(savedText(res.state));
       go("#vax-" + memberId);
-    } catch (er) { console.error(er); document.getElementById("gerr").textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+    } catch (er) { console.error(er); document.getElementById("gerr").textContent = submitErrorText(er, "সেভ করা যায়নি। আবার চেষ্টা করুন।"); }
   };
 }
 
@@ -1252,10 +1276,11 @@ async function viewAddVax(memberId) {
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      await store.setVaccine(memberId, "x" + draft.id, { custom: true, name, due: f.get("due") || "", date: f.get("date") || "" });
-      toast("সেভ হয়েছে ✔");
+      const vdata = { custom: true, name, due: f.get("due") || "", date: f.get("date") || "" };
+      const res = await saveWith("টিকা", () => store.setVaccine(memberId, "x" + draft.id, vdata), { path: `members/${memberId}/vaccines/x${draft.id}`, payload: vdata });
+      toast(savedText(res.state));
       go("#vax-" + memberId);
-    } catch (er) { console.error(er); btn.disabled = false; document.getElementById("aerr").textContent = "সেভ করা যায়নি। আবার চেষ্টা করুন।"; }
+    } catch (er) { console.error(er); btn.disabled = false; document.getElementById("aerr").textContent = submitErrorText(er, "সেভ করা যায়নি। আবার চেষ্টা করুন।"); }
   };
 }
 
@@ -1718,13 +1743,15 @@ function viewForm(m) {
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      const newId = editing ? await store.saveMember(data) : await store.createMember(draft, data);
-      toast("সেভ হয়েছে ✔");
-      go(`#member-${editing ? m.id : newId}`);
+      let newId = editing ? m.id : null;
+      const res = await saveWith("সদস্যের তথ্য", async () => { if (editing) await store.saveMember(data); else newId = await store.createMember(draft, data); },
+        { path: `members/${editing ? m.id : draft.id}`, payload: data });
+      toast(savedText(res.state));
+      go(`#member-${editing ? m.id : (newId || draft.id)}`);
     } catch (err) {
       console.error(err);
       btn.disabled = false;
-      document.getElementById("ferr").textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
+      document.getElementById("ferr").textContent = submitErrorText(err);
     }
   };
 }
@@ -1745,7 +1772,10 @@ document.addEventListener("click", async (e) => {
   }
   if (act === "archive") {
     if (confirm("এই সদস্যকে আর্কাইভ করবেন? তথ্য মুছবে না, পরে ফিরিয়ে আনা যাবে।")) {
-      await store.setArchived(t.dataset.id, true); toast("আর্কাইভ হয়েছে"); go("#members");
+      try {
+        const res = await saveWith("আর্কাইভ", () => store.setArchived(t.dataset.id, true), { path: `members/${t.dataset.id}:archived` });
+        toast(res.state === "synced" ? "আর্কাইভ হয়েছে" : PENDING_MSG); go("#members");
+      } catch (er) { console.error(er); toast(submitErrorText(er, "সেভ করা যায়নি")); }
     }
     return;
   }
@@ -1781,8 +1811,10 @@ document.addEventListener("click", async (e) => {
     const mm = await store.getMember(t.dataset.mem);
     if (!mm || !mm.pregnancy) return render();
     const want = !((mm.pregnancy.done || []).includes(t.dataset.id));
-    try { await store.togglePregnancyDone(mm.id, t.dataset.id, want); }
-    catch (er) { console.error(er); toast("সেভ করা যায়নি"); }
+    try {
+      const res = await saveWith("গর্ভাবস্থার সাক্ষাৎ", () => store.togglePregnancyDone(mm.id, t.dataset.id, want), { path: `members/${mm.id}:preg:${t.dataset.id}` });
+      if (res.state !== "synced") toast(PENDING_MSG);
+    } catch (er) { console.error(er); toast(submitErrorText(er, "সেভ করা যায়নি")); }
     return render();
   }
   if (act === "ptest") {
@@ -1830,8 +1862,10 @@ document.addEventListener("click", async (e) => {
     if (confirm("টিকা-কার্ডে সময় পেরোনো সব টিকা দেওয়া আছে বলে চিহ্নিত হবে (তারিখ আনুমানিক)। ঠিক আছে?")) {
       const mm = await store.getMember(t.dataset.mem);
       const rows = buildVaxList(mm.dob, await store.listVaccines(t.dataset.mem), todayISO());
-      for (const x of rows.filter((r) => r.status === "overdue" && !r.custom)) await store.setVaccine(t.dataset.mem, x.key, { date: x.due, approx: true });
-      toast("চিহ্নিত হয়েছে"); render();
+      try {
+        const res = await saveWith("টিকা (সব)", async () => { for (const x of rows.filter((r) => r.status === "overdue" && !r.custom)) await store.setVaccine(t.dataset.mem, x.key, { date: x.due, approx: true }); });
+        toast(res.state === "synced" ? "চিহ্নিত হয়েছে" : PENDING_MSG); render();
+      } catch (er) { console.error(er); toast(submitErrorText(er, "সেভ করা যায়নি")); }
     }
     return;
   }
@@ -1892,8 +1926,18 @@ document.addEventListener("click", async (e) => {
   if (act === "unarchive") {
     const um = await store.getMember(t.dataset.id);
     if (um && um.deleting) { toast("এই সদস্যের মোছা চলছে, ফেরানো যাবে না"); return; }
-    await store.setArchived(t.dataset.id, false); toast("ফিরিয়ে আনা হয়েছে"); showArchived = false; go("#members");
+    try {
+      const res = await saveWith("আর্কাইভ থেকে ফেরানো", () => store.setArchived(t.dataset.id, false), { path: `members/${t.dataset.id}:archived` });
+      toast(res.state === "synced" ? "ফিরিয়ে আনা হয়েছে" : PENDING_MSG); showArchived = false; go("#members");
+    } catch (er) { console.error(er); toast(submitErrorText(er, "সেভ করা যায়নি")); }
+    return;
   }
+  if (act === "sync-retry") {
+    try { const res = await feedback.retry(Number(t.dataset.id)); toast(savedText(res.state, "সিঙ্ক হয়েছে ✔")); render(); }
+    catch (er) { console.error(er); toast(submitErrorText(er, "আবার চেষ্টা ব্যর্থ হয়েছে")); }
+    return;
+  }
+  if (act === "sync-discard") { feedback.discard(Number(t.dataset.id)); return; }
 });
 
 // ---------- চালু ----------

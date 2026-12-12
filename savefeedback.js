@@ -20,16 +20,24 @@ export function createFeedback({ ms = 4000, maxEntries = 20, maxBytes = 3 * 1024
     return { pending, failed, running, unresolved: entries.size };
   };
   const changed = () => { try { onChange(snapshot(), [...entries.values()].map(view)); } catch (e) { /* UI ত্রুটি যেন লেজার না ভাঙে */ } };
-  const view = (e) => ({ id: e.id, seq: e.seq, label: e.label, path: e.path, state: e.state, canRetry: canRetry(e), error: e.error });
+  const view = (e) => ({ id: e.id, seq: e.seq, label: e.label, path: e.path, state: e.state, canRetry: canRetry(e), error: e.error, steps: e.steps.map((s) => ({ name: s.name, done: s.done })) });
 
   const latest = (e) => !e.path || latestSeq.get(e.path) === e.seq;
   const stepsOk = (e) => e.steps.filter((s) => !s.done).every((s) => s.idempotent !== false);
   const canRetry = (e) => e.state === "late-failed" && latest(e) && stepsOk(e);
 
   // ধাপগুলো পরপর চলে; সম্পন্ন ধাপ retry-তে আর চলে না।
+  // ব্যর্থ ধাপের নাম ও সম্পন্ন ধাপগুলোর নাম ত্রুটির গায়ে বসে, যাতে "প্রথম অংশ সেভ হয়েছে, দ্বিতীয় হয়নি" আলাদা দেখানো যায়।
+  const tag = (er, e, s) => {
+    if (er && typeof er === "object") { try { er.failedStep = s.name; er.doneSteps = e.steps.filter((x) => x.done).map((x) => x.name); } catch (x) { /* frozen */ } }
+  };
   const runSteps = (e) => {
     return (async () => {
-      for (const s of e.steps) { if (s.done) continue; await s.run(); s.done = true; }
+      for (const s of e.steps) {
+        if (s.done) continue;
+        try { await s.run(); } catch (er) { tag(er, e, s); throw er; }
+        s.done = true;
+      }
     })();
   };
 
@@ -88,5 +96,25 @@ export function createFeedback({ ms = 4000, maxEntries = 20, maxBytes = 3 * 1024
   return { submit, retry, discard, snapshot, list: () => [...entries.values()].map(view), get: (id) => (entries.has(id) ? view(entries.get(id)) : null) };
 }
 
-// অ্যাপের একটি সাধারণ অবস্থা (P2-b-তে ব্যবহার হবে)
+// ডিভাইসে "অমীমাংসিত সেভ আছে" এই একটি বুলিয়ান-চিহ্ন। মান সবসময় "1"; কোনো নাম, মান বা আইডি নেই।
+// carried: অ্যাপ খোলার সময়ই চিহ্ন থাকলে আগের সেশনের জমা লেখা থাকতে পারে। এই সেশনের লেজার ফাঁকা হলেও তখন চিহ্ন মোছা হয় না
+// (শুরুর যাচাই P2-d-তে releaseCarried() ডাকবে)।
+export function createMarker(storage, key = "sn_unsynced") {
+  const get = () => { try { return storage.getItem(key) === "1"; } catch (e) { return false; } };
+  const put = () => { try { storage.setItem(key, "1"); } catch (e) { /* ignore */ } };
+  const del = () => { try { storage.removeItem(key); } catch (e) { /* ignore */ } };
+  let carried = get();
+  return {
+    isSet: get,
+    isCarried: () => carried,
+    releaseCarried: () => { carried = false; },
+    // snapshot অনুযায়ী: কিছু অমীমাংসিত না থাকলে মোছে (carried না হলে); pending/ব্যর্থ থাকলে বসায়; নইলে যেমন আছে তেমন
+    sync(snap) {
+      if (snap.unresolved === 0) { if (!carried) del(); }
+      else if (snap.pending + snap.failed > 0) put();
+    },
+  };
+}
+
+// অ্যাপের একটি সাধারণ অবস্থা (P2-b-তে অ্যাপ নিজের createFeedback() বানায়)
 export const feedback = createFeedback();
