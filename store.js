@@ -166,6 +166,10 @@ export async function loginGoogle() {
   }
 }
 export async function logout() { if (fb) await fb.A.signOut(fb.auth); }
+// লগআউটের পর স্থানীয় ক্যাশ মোছার ধাপ (P-1)। আগে terminate, তারপর clear; ডেমো মোডে কিছু করে না।
+// clear জমা লেখাও মুছে ফেলে, তাই কেবল অমীমাংসিত না থাকলে ডাকা হয় (app.js-এর গার্ড দেখুন)।
+export async function terminateDb() { if (fb) await fb.F.terminate(fb.db); }
+export async function clearLocalCache() { if (fb) await fb.F.clearIndexedDbPersistence(fb.db); }
 // অমীমাংসিত লেখা নিষ্পত্তি হওয়া পর্যন্ত অপেক্ষা (শুধু-পড়া, কিছু লেখে না)। resolve মানে নিষ্পত্তি; গ্রহণ না প্রত্যাখ্যান তা জানায় না।
 // ডেমো মোডে সঙ্গে সঙ্গে resolve; ব্যবহারকারী বদলালে reject করতে পারে।
 export function waitForPendingWrites() { if (!fb) return Promise.resolve(); return fb.F.waitForPendingWrites(fb.db); }

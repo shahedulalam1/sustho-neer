@@ -40,7 +40,9 @@ export async function startupCheck({ marker, wait, ms = 4000, setT, clearT }) {
 
 // লগআউট-প্রবাহ। state(): getSyncState-এর ফল। অমীমাংসিত হলে signOut ডাকা হয় না, শুধু ঘর দেখায়।
 // stay(): কেবল ঘর বন্ধ করে, আর কিছু না। force(): ব্যবহারকারী স্পষ্ট "তবুও লগআউট" বাছলে।
-export function createLogoutFlow({ state, showDialog, hideDialog, signOut }) {
+// afterSignOut (ঐচ্ছিক, P-1): কেবল "কিছু অমীমাংসিত নেই" পথে signOut-এর পরে চলে (স্থানীয় ক্যাশ মোছা)।
+// force() পথে চলে না: জমা লেখা হারানো ক্যাশ থেকে যাওয়ার চেয়ে বেশি ক্ষতিকর।
+export function createLogoutFlow({ state, showDialog, hideDialog, signOut, afterSignOut }) {
   let busy = false;
   return {
     async request() {
@@ -50,10 +52,25 @@ export function createLogoutFlow({ state, showDialog, hideDialog, signOut }) {
         let st; try { st = await state(); } catch (e) { st = { unresolved: true }; }
         if (st.unresolved) { showDialog(); return "asked"; }
         await signOut();
+        if (afterSignOut) await afterSignOut();
         return "done";
       } finally { busy = false; }
     },
     stay() { hideDialog(); return "stayed"; },
     async force() { hideDialog(); await signOut(); return "done"; },
   };
+}
+
+// ---------- লগআউটের পর এই ফোনের স্থানীয় তথ্য মোছা (P-1) ----------
+// ক্রম: Firestore বন্ধ (terminate) → স্থায়ী ক্যাশ মোছা (জমা লেখাও যায়, তাই শুধু অমীমাংসিত না থাকলে ডাকা হয়) → sn_ কী মোছা → রিলোড।
+// ক্যাশ মোছা ব্যর্থ হলে ভান করে না: ফ্ল্যাগ বসায় (পরের শুরুতে বার্তা)। Firestore বন্ধ করা না গেলে রিলোড করে না (অ্যাপ চালু থাকে)।
+// ফল: { ok: true } বা { ok: false, step: "terminate" | "clear", error }। কখনো throw করে না।
+export async function wipeLocalData({ terminate, clear, listKeys, removeKey, setFlag, reload, keep = ["sn_sugar_unit"] }) {
+  let step = null, error = null;
+  try { await terminate(); } catch (e) { step = "terminate"; error = e; }
+  if (!step) { try { await clear(); } catch (e) { step = "clear"; error = e; } }
+  try { for (const k of listKeys()) if (typeof k === "string" && k.startsWith("sn_") && !keep.includes(k)) removeKey(k); } catch (e) { /* ignore */ }
+  if (step === "clear") { try { setFlag(); } catch (e) { /* ignore */ } }
+  if (step !== "terminate") { try { reload(); } catch (e) { /* ignore */ } }
+  return step ? { ok: false, step, error } : { ok: true };
 }

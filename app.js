@@ -7,7 +7,7 @@ import { MAX_ZOOM, baseScale, clampOffset, cropRect } from "./crop.js";
 import { SCHEDULE, WHEN_ORDER, buildVaxList, nextVax, careFor, CARE } from "./childcare.js";
 import { createFeedback, createMarker } from "./savefeedback.js";
 import { PENDING_MSG, STEP_READING, STEP_LATEST, approxBytes, savedText, submitErrorText, lateFailText, syncBarHtml, carryBarHtml, logoutDialogHtml } from "./syncui.js";
-import { getSyncState, startupCheck, createLogoutFlow } from "./syncguard.js";
+import { getSyncState, startupCheck, createLogoutFlow, wipeLocalData } from "./syncguard.js";
 import { UNIT_LABEL, SUGAR_CTX, bpStatus, sugarStatus, sortAsc, readingText, readingStatus, chartSvg } from "./health.js";
 
 const $app = document.getElementById("app");
@@ -67,7 +67,21 @@ const logoutFlow = createLogoutFlow({
   showDialog: () => { if (!$dlg) return; $dlg.innerHTML = logoutDialogHtml({ esc }); $dlg.hidden = false; try { document.getElementById("dlgstay").focus(); } catch (e) { /* ignore */ } },
   hideDialog: () => { if (!$dlg) return; $dlg.hidden = true; $dlg.innerHTML = ""; },
   signOut: () => store.logout(),
+  // P-1: কিছু অমীমাংসিত না থাকলে লগআউটের পর এই ফোনের ক্যাশ ও sn_ কী মোছা। ডেমো মোডে নমুনা তথ্য মোছা হয় না।
+  afterSignOut: async () => {
+    if (session.demo) return;
+    const r = await wipeLocalData({
+      terminate: () => store.terminateDb(), clear: () => store.clearLocalCache(),
+      listKeys: () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)),
+      removeKey: (k) => localStorage.removeItem(k),
+      setFlag: () => localStorage.setItem("sn_wipe_failed", "1"),
+      reload: () => location.reload(),
+    });
+    if (!r.ok && r.step === "terminate") toast("ক্যাশ মোছা যায়নি");
+  },
 });
+// আগের লগআউটে ক্যাশ মোছা ব্যর্থ হয়ে থাকলে এখন জানানো (একবার)
+try { if (localStorage.getItem("sn_wipe_failed") === "1") { localStorage.removeItem("sn_wipe_failed"); carryKind = "wipefail"; renderSync(); } } catch (e) { /* ignore */ }
 
 // run: ফাংশন, বা ধাপের তালিকা [{name, run, idempotent}]। ফল: { state: "synced" | "pending" }; তাড়াতাড়ি ব্যর্থ হলে throw।
 const saveWith = (label, run, { path = null, payload = null, bytes = null } = {}) => feedback.submit(label, run, { path, bytes: bytes ?? (payload ? approxBytes(payload) : 0) });
@@ -1791,7 +1805,7 @@ document.addEventListener("click", async (e) => {
   if (act === "logout") { try { await logoutFlow.request(); } catch (er) { console.error(er); toast("লগআউট করা যায়নি"); } return; }
   if (act === "logout-stay") { logoutFlow.stay(); return; }
   if (act === "logout-force") { try { await logoutFlow.force(); } catch (er) { console.error(er); toast("লগআউট করা যায়নি"); } return; }
-  if (act === "carry-dismiss") { carryKind = null; marker.releaseCarried(); marker.sync(feedback.snapshot()); renderSync(); return; }
+  if (act === "carry-dismiss") { if (carryKind !== "wipefail") { marker.releaseCarried(); marker.sync(feedback.snapshot()); } carryKind = null; renderSync(); return; }
   if (act === "clear-demo") {
     if (confirm("নমুনা তথ্য মুছে ফেলবেন? এরপর নিজেদের সদস্য যোগ করতে পারবেন।")) { store.clearDemo(); render(); }
     return;

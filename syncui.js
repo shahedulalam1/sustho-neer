@@ -58,6 +58,7 @@ export const CARRY_TEXT = {
   hung: "⏳ আগের কিছু সেভ এখনো নিশ্চিত নয়। ইন্টারনেট ঠিক থাকলে অ্যাপ খোলা রাখুন।",
   settled: "আগের অমীমাংসিত সেভের প্রক্রিয়া শেষ হয়েছে। গুরুত্বপূর্ণ তথ্য একবার দেখে নিন।",
   unknown: "আগের কিছু সেভ নিশ্চিত কিনা জানা যায়নি। গুরুত্বপূর্ণ তথ্য একবার দেখে নিন।",
+  wipefail: "লগআউটের সময় এই ফোনের স্থানীয় ক্যাশ মোছা যায়নি, তাই কিছু তথ্য ফোনে থেকে যেতে পারে।",
 };
 export function carryBarHtml(kind, { esc }) {
   if (!kind || !CARRY_TEXT[kind]) return "";
@@ -67,7 +68,7 @@ export function carryBarHtml(kind, { esc }) {
 
 // ---------- লগআউট নিশ্চিতকরণ ঘর ----------
 // backdrop ও box আলাদা (sibling), যাতে box-এর ভেতরের চাপ backdrop-এর "থাকুন" ধরা না পড়ে।
-export const LOGOUT_TEXT = "কিছু সেভ এখনো সার্ভারে পৌঁছায়নি। এখন লগআউট করলে সেগুলোর কী হবে নিশ্চিত নয়।";
+export const LOGOUT_TEXT = "কিছু সেভ এখনো সার্ভারে পৌঁছায়নি। এখন লগআউট করলে সেগুলোর কী হবে নিশ্চিত নয়। তবুও লগআউট করলে এই ফোনে সংরক্ষিত তথ্য মোছা হবে না।";
 export function logoutDialogHtml({ esc }) {
   return `<div class="dlg-back" data-act="logout-stay"></div>` +
     `<div class="dlg-box"><p id="dlgmsg">${esc(LOGOUT_TEXT)}</p><div class="sync-btns">` +
