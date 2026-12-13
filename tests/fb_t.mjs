@@ -68,14 +68,14 @@ const memData = { name: "পি২বি সদস্য", dob: "1990-01-01", ge
   ok("আর্কাইভ: 'আর্কাইভ হয়েছে' টোস্ট, লেখা হয়েছে", lastToast() === "আর্কাইভ হয়েছে" && (await st.getMember(aid)).archived === true, lastToast());
   await click(fake({ act: "unarchive", id: aid })); await sleep(20);
   ok("ফেরানো: 'ফিরিয়ে আনা হয়েছে', লেখা হয়েছে", lastToast() === "ফিরিয়ে আনা হয়েছে" && (await st.getMember(aid)).archived === false, lastToast()); }
-// ৩) ভিজিট ও পিরিয়ডের লেখা মোড়ানো নয়: ডেমোতে যেমন চলত তেমন চলে, আর ধারাবাহিকভাবে চিপ/চিহ্ন/সিঙ্ক-ব্যানার ছোঁয় না
+// ৩) ভিজিট (P2-c থেকে মোড়ানো; ডেমোতে সঙ্গে সঙ্গে synced) ও পিরিয়ড (মোড়ানো নয়): ডেমোতে যেমন চলত তেমন চলে, আর ধারাবাহিকভাবে চিপ/চিহ্ন/সিঙ্ক-ব্যানার ছোঁয় না
 { const vb = (await st.listVisits("d1")).length; const sb0 = syncEl.innerHTML;
   await go("#addvisit-d1");
   const vf = els.get("vf");
   ok("ভিজিট ফর্ম আছে", !!(vf && vf.onsubmit));
-  globalThis.__form = { date: "2026-12-04", doctor: "ডা. পরীক্ষা", place: "", reason: "চেক", note: "", fee: "", medCost: "", testCost: "" }; await vf.onsubmit({ preventDefault() {} }); await sleep(30);
-  ok("ভিজিট: আগের মতো লেখা হয় (+১)", (await st.listVisits("d1")).length - vb === 1);
-  ok("ভিজিট: সিঙ্ক-ব্যানার/চিহ্ন অপরিবর্তিত", clean() && syncEl.innerHTML === sb0); }
+  toasts.length = 0; globalThis.__form = { date: "2026-12-04", doctor: "ডা. পরীক্ষা", place: "", reason: "চেক", note: "", fee: "", medCost: "", testCost: "" }; await vf.onsubmit({ preventDefault() {} }); await sleep(30);
+  ok("ভিজিট: লেখা হয় (+১) ও ✔ টোস্ট", (await st.listVisits("d1")).length - vb === 1 && lastToast().includes("সেভ হয়েছে ✔"), lastToast());
+  ok("ভিজিট: synced হলে সিঙ্ক-ব্যানার/চিহ্ন ফাঁকা", clean() && syncEl.innerHTML === sb0); }
 { const pb = (await st.listPeriods("d2")).length; await go("#addperiod-d2");
   const pm = els.get("prf");
   ok("পিরিয়ড ফর্ম আছে", !!(pm && pm.onsubmit));

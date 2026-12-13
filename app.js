@@ -29,8 +29,8 @@ function toast(msg) {
 }
 
 // ---------- সেভের অবস্থা: Synced / Pending / Syncing / Failed ----------
-// saveWith শুধু নিচের তালিকার লেখায় ব্যবহার হয়: সদস্য/ওষুধ/রিডিং/টিকা, গর্ভাবস্থার patch/টিক, আর্কাইভ।
-// ভিজিট, পিরিয়ড (addPeriod/updatePeriod/savePeriodSettings/পরীক্ষার ফল), transaction ও মোছা-কল এর বাইরে।
+// saveWith শুধু নিচের তালিকার লেখায় ব্যবহার হয়: সদস্য/ওষুধ/রিডিং/টিকা/ভিজিট, গর্ভাবস্থার patch/টিক, আর্কাইভ।
+// পিরিয়ড (addPeriod/updatePeriod/savePeriodSettings/পরীক্ষার ফল), transaction ও মোছা-কল এর বাইরে।
 const $sync = document.getElementById("syncbar");
 const marker = createMarker({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k) }, "sn_unsynced");
 let syncInfo = { snap: { pending: 0, failed: 0, running: 0, unresolved: 0 }, list: [] };
@@ -70,7 +70,7 @@ const logoutFlow = createLogoutFlow({
 });
 
 // run: ফাংশন, বা ধাপের তালিকা [{name, run, idempotent}]। ফল: { state: "synced" | "pending" }; তাড়াতাড়ি ব্যর্থ হলে throw।
-const saveWith = (label, run, { path = null, payload = null } = {}) => feedback.submit(label, run, { path, bytes: payload ? approxBytes(payload) : 0 });
+const saveWith = (label, run, { path = null, payload = null, bytes = null } = {}) => feedback.submit(label, run, { path, bytes: bytes ?? (payload ? approxBytes(payload) : 0) });
 
 function ageParts(dob) {
   if (!dob) return null;
@@ -1428,6 +1428,7 @@ async function viewVisitForm(memberId, vid) {
     keep = !!ev.imageCount && !images.length; // ছবি আনা যায়নি: না ছুঁয়ে রাখব
   }
   let touched = false;
+  let draft = ev ? null : store.newDraft(); // নতুন ভিজিটের কী ফর্ম খোলার সময় ঠিক হয়; ব্যর্থ হলে আবার চেষ্টায়ও একই (ডুপ্লিকেট নয়)
   const X = ev || {};
   const val = (k) => esc(X[k] == null || X[k] === 0 ? "" : X[k]);
   $app.innerHTML = `
@@ -1501,20 +1502,17 @@ async function viewVisitForm(memberId, vid) {
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      if (ev) {
-        if (keep && !touched) delete v.images;
-        await store.updateVisit(memberId, vid, v);
-        toast("ঠিক করা হয়েছে ✔");
-        go("#visit-" + memberId + "." + vid);
-      } else {
-        await store.addVisit(memberId, v);
-        toast("সেভ হয়েছে ✔");
-        go("#visits-" + memberId);
-      }
+      if (ev && keep && !touched) delete v.images;
+      // আকার যাচাই কোনো লেখা শুরুর আগেই; সীমা ছাড়ালে এখানেই থামে
+      const plan = ev ? store.planVisit(memberId, vid, v, { create: false }) : store.planVisit(memberId, draft.id, v, { create: true, createdAt: draft.createdAt });
+      const res = await saveWith("ভিজিট", () => store.writeVisit(memberId, plan), { path: `members/${memberId}/visits/${ev ? vid : draft.id}`, bytes: plan.totalBytes });
+      if (!ev) draft = store.newDraft(); // সফল বা pending হলে এই ফর্মের আর কোনো সেভ নতুন ভিজিট (দ্রুত দুইবার চাপা আটকায় বাটনের লক)
+      toast(savedText(res.state, ev ? "ঠিক করা হয়েছে ✔" : "সেভ হয়েছে ✔"));
+      go(ev ? "#visit-" + memberId + "." + vid : "#visits-" + memberId);
     } catch (er) {
       console.error(er);
       btn.disabled = false;
-      err.textContent = "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন। ছবি বেশি থাকলে কম ছবি দিয়ে দেখুন।";
+      err.textContent = submitErrorText(er, "সেভ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন। ছবি বেশি থাকলে কম ছবি দিয়ে দেখুন।");
     }
   };
 }

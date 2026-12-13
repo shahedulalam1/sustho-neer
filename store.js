@@ -1,6 +1,6 @@
 // ডেটা স্তর: Firebase ঠিকঠাক বসানো থাকলে Firestore, নইলে ডেমো মোড (localStorage)।
 import { firebaseConfig } from "./firebase-config.js";
-import { purgeMemberDocs } from "./fsops.js";
+import * as fsops from "./fsops.js";
 
 export const isConfigured =
   !!firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith("YOUR");
@@ -302,7 +302,7 @@ export async function deleteMemberForever(id, expectName) {
     }
     return;
   }
-  await purgeMemberDocs(fb.F, fb.db, id, { expectName });
+  await fsops.purgeMemberDocs(fb.F, fb.db, id, { expectName });
 }
 
 // ---------- ওষুধ ----------
@@ -411,49 +411,34 @@ export async function getVisit(memberId, visitId) {
   return d.exists() ? { id: d.id, ...d.data() } : null;
 }
 // ছবি আলাদা নথিতে (visitImages/{ভিজিটের আইডি}) থাকে, যাতে তালিকা ও খরচের হিসাব ভারী না হয়।
-export async function addVisit(memberId, v) {
-  const { images = [], ...rest } = v;
-  const data = { ...rest, imageCount: images.length, createdAt: Date.now() };
-  delete data.id;
+// ভিজিট ও ছবি একটি পারমাণবিক ব্যাচে (fsops.commitVisit); নতুন ভিজিট ফর্ম খোলার সময়ের ড্রাফট-আইডিতে, তাই আবার চেষ্টায় ডুপ্লিকেট হয় না।
+// planVisit আকার যাচাই করে কোনো লেখা শুরুর আগেই (সীমা ছাড়ালে userMsg ত্রুটি)।
+export function planVisit(memberId, visitId, v, opts) { return fsops.planVisit(memberId, visitId, v, opts); }
+export async function writeVisit(memberId, plan) {
   if (!fb) {
     const list = memVisits[memberId] || (memVisits[memberId] = []);
-    const id = "v" + Date.now();
-    list.push({ ...data, images, id });
-    demoVisitsSave(memVisits);
-    return id;
-  }
-  const ref = await fb.F.addDoc(fb.F.collection(fb.db, "members", memberId, "visits"), data);
-  if (images.length) {
-    try {
-      await fb.F.setDoc(fb.F.doc(fb.db, "members", memberId, "visitImages", ref.id), { images });
-    } catch (e) {
-      await fb.F.deleteDoc(ref).catch(() => {});
-      throw e;
+    const data = { ...plan.visit.payload };
+    const i = list.findIndex((x) => x.id === plan.visitId);
+    if (plan.create) {
+      const rec = { ...data, images: plan.demoImages || [], id: plan.visitId };
+      if (i >= 0) list[i] = rec; else list.push(rec);
+    } else {
+      if (i < 0) throw new Error("not found");
+      list[i] = { ...list[i], ...data, ...(plan.demoImages ? { images: plan.demoImages } : {}) };
     }
+    demoVisitsSave(memVisits);
+    return plan.visitId;
   }
-  return ref.id;
+  await fsops.commitVisit(fb.F, fb.db, plan);
+  return plan.visitId;
 }
+export async function createVisit(memberId, draft, v) {
+  return writeVisit(memberId, planVisit(memberId, draft.id, v, { create: true, createdAt: draft.createdAt }));
+}
+export const addVisit = (memberId, v) => createVisit(memberId, newDraft(), v);
 // images না দিলে ছবি যেমন আছে তেমনই থাকে।
 export async function updateVisit(memberId, visitId, v) {
-  const { images, ...rest } = v;
-  const data = { ...rest };
-  delete data.id; delete data.createdAt;
-  if (images) data.imageCount = images.length;
-  if (!fb) {
-    const list = memVisits[memberId] || [];
-    const i = list.findIndex((x) => x.id === visitId);
-    if (i < 0) throw new Error("not found");
-    list[i] = { ...list[i], ...data, ...(images ? { images } : {}) };
-    demoVisitsSave(memVisits);
-    return;
-  }
-  if (images) {
-    const iref = fb.F.doc(fb.db, "members", memberId, "visitImages", visitId);
-    if (images.length) await fb.F.setDoc(iref, { images });
-    else await fb.F.deleteDoc(iref).catch(() => {});
-    data.images = fb.F.deleteField(); // আগের পদ্ধতির ছবি থাকলে সরাও
-  }
-  await fb.F.updateDoc(fb.F.doc(fb.db, "members", memberId, "visits", visitId), data);
+  await writeVisit(memberId, planVisit(memberId, visitId, v, { create: false }));
 }
 export async function getVisitImages(memberId, visit) {
   if (visit.images && visit.images.length) return visit.images; // আগের পদ্ধতিতে রাখা ছবি

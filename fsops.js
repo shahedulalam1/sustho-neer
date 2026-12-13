@@ -106,3 +106,60 @@ export async function purgeMemberDocs(F, db, id, opts = {}) {
     inflight.delete(id);
   }
 }
+
+// ---------- ভিজিট: আকার-যাচাই ও একটি পারমাণবিক ব্যাচ (P2-c) ----------
+// Firestore নথির আকার (ডক: Storage size calculations): নথির নাম = প্রতিটি পথ-অংশের (UTF-8 বাইট + ১) যোগফল + ১৬;
+// ফিল্ডের নাম = UTF-8 বাইট + ১; মান: স্ট্রিং = UTF-8 বাইট + ১, সংখ্যা ৮, বুলিয়ান/null ১, অ্যারে = উপাদানের যোগফল,
+// ম্যাপ = ফিল্ডগুলোর যোগফল; সবশেষে + ৩২। সীমা ১ MiB = ১,০৪৮,৫৭৬। আমাদের নিরাপদ সীমা তার নিচে ৯০০,০০০ বাইট।
+// দ্রষ্টব্য: দৈর্ঘ্য (.length) আর বাইট এক নয়, বাংলা অক্ষর ৩ বাইট।
+export const DOC_LIMIT = 900000;
+const enc = new TextEncoder();
+const strBytes = (x) => enc.encode(String(x)).length;
+export function valueBytes(v) {
+  if (v === null || v === undefined || typeof v === "boolean") return 1;
+  if (typeof v === "number") return 8;
+  if (typeof v === "string") return strBytes(v) + 1;
+  if (Array.isArray(v)) return v.reduce((n, x) => n + valueBytes(x), 0);
+  if (typeof v === "object") return Object.entries(v).reduce((n, [k, x]) => n + strBytes(k) + 1 + valueBytes(x), 0);
+  return 8;
+}
+export function docBytes(pathSegs, payload) {
+  const name = pathSegs.reduce((n, seg) => n + strBytes(seg) + 1, 0) + 16;
+  return name + valueBytes(payload) + 32;
+}
+const userErr = (code, msg) => { const e = new Error(msg); e.userMsg = true; e.code = code; return e; };
+
+// v: ভিজিটের ফর্মের তথ্য (images সহ, না-ও থাকতে পারে)। create=true হলে পুরো নথি স্থির আইডিতে লেখা (setDoc, মার্জ ছাড়া)।
+// কোনো লেখা শুরুর আগেই আকার যাচাই হয়; সীমা ছাড়ালে userMsg ত্রুটি ছোড়ে। কোনো I/O নেই।
+export function planVisit(memberId, visitId, v, { create = false, createdAt = 0 } = {}) {
+  if (!ID_RE.test(String(memberId)) || !ID_RE.test(String(visitId))) throw fail("bad-id", "সদস্য বা ভিজিটের আইডি ঠিক নয়");
+  const { images, ...rest } = v;
+  const data = { ...rest };
+  delete data.id;
+  if (create) { data.imageCount = (images || []).length; data.createdAt = createdAt; }
+  else { delete data.createdAt; if (images) data.imageCount = images.length; }
+  const vpath = ["members", memberId, "visits", visitId];
+  const plan = { create, memberId, visitId, visit: { path: vpath, payload: data, bytes: docBytes(vpath, data) }, images: null, legacyDrop: !create && !!images, demoImages: images };
+  if (images) {
+    const ipath = ["members", memberId, "visitImages", visitId];
+    if (images.length) { const payload = { images }; plan.images = { op: "set", path: ipath, payload, bytes: docBytes(ipath, payload) }; }
+    else if (!create) plan.images = { op: "delete", path: ipath, bytes: 0 };
+  }
+  plan.totalBytes = plan.visit.bytes + (plan.images ? plan.images.bytes : 0);
+  if (plan.images && plan.images.bytes > DOC_LIMIT) throw userErr("too-big", "ছবিগুলো মিলিয়ে আকার অনেক বড় হয়ে গেছে। কম ছবি বা ছোট ছবি দিয়ে আবার চেষ্টা করুন।");
+  if (plan.visit.bytes > DOC_LIMIT) throw userErr("too-big", "লেখা অনেক বড় হয়ে গেছে। নোট ছোট করে আবার চেষ্টা করুন।");
+  return plan;
+}
+
+// একটি writeBatch: ভিজিট ও ছবির নথি একসঙ্গে সফল বা একসঙ্গে ব্যর্থ। একই পরিকল্পনা আবার চালালে একই ফল (ডুপ্লিকেট নয়)।
+export async function commitVisit(F, db, plan) {
+  const b = F.writeBatch(db);
+  const vref = F.doc(db, ...plan.visit.path);
+  if (plan.create) b.set(vref, plan.visit.payload);
+  else b.update(vref, plan.legacyDrop ? { ...plan.visit.payload, images: F.deleteField() } : plan.visit.payload); // আগের পদ্ধতির ছবি থাকলে সরাও
+  if (plan.images) {
+    const iref = F.doc(db, ...plan.images.path);
+    if (plan.images.op === "set") b.set(iref, plan.images.payload); else b.delete(iref);
+  }
+  await b.commit();
+}
