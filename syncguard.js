@@ -63,14 +63,15 @@ export function createLogoutFlow({ state, showDialog, hideDialog, signOut, after
 
 // ---------- লগআউটের পর এই ফোনের স্থানীয় তথ্য মোছা (P-1) ----------
 // ক্রম: Firestore বন্ধ (terminate) → স্থায়ী ক্যাশ মোছা (জমা লেখাও যায়, তাই শুধু অমীমাংসিত না থাকলে ডাকা হয়) → sn_ কী মোছা → রিলোড।
-// ক্যাশ মোছা ব্যর্থ হলে ভান করে না: ফ্ল্যাগ বসায় (পরের শুরুতে বার্তা)। Firestore বন্ধ করা না গেলে রিলোড করে না (অ্যাপ চালু থাকে)।
+// ক্যাশ মোছা ব্যর্থ হলে ভান করে না: ফ্ল্যাগ বসায় (পরের শুরুতে বার্তা)। Firestore বন্ধ করা না গেলে (terminate ব্যর্থ) কোনো কী মোছে না, রিলোডও করে না,
+// শুধু ফ্ল্যাগ বসায় — ক্যাশ ও কী একসঙ্গে অক্ষত থাকে (অ্যাপ চালু থাকে)।
 // ফল: { ok: true } বা { ok: false, step: "terminate" | "clear", error }। কখনো throw করে না।
 export async function wipeLocalData({ terminate, clear, listKeys, removeKey, setFlag, reload, keep = ["sn_sugar_unit"] }) {
   let step = null, error = null;
   try { await terminate(); } catch (e) { step = "terminate"; error = e; }
   if (!step) { try { await clear(); } catch (e) { step = "clear"; error = e; } }
-  try { for (const k of listKeys()) if (typeof k === "string" && k.startsWith("sn_") && !keep.includes(k)) removeKey(k); } catch (e) { /* ignore */ }
-  if (step === "clear") { try { setFlag(); } catch (e) { /* ignore */ } }
+  if (step !== "terminate") { try { for (const k of listKeys()) if (typeof k === "string" && k.startsWith("sn_") && !keep.includes(k)) removeKey(k); } catch (e) { /* ignore */ } }
+  if (step) { try { setFlag(); } catch (e) { /* ignore */ } }
   if (step !== "terminate") { try { reload(); } catch (e) { /* ignore */ } }
   return step ? { ok: false, step, error } : { ok: true };
 }

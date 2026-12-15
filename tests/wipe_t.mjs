@@ -49,11 +49,22 @@ const mk = ({ unresolved = false, terminateErr = null, clearErr = null, keys = n
   ok("clear ব্যর্থ → ok:false, step=clear", r.ok === false && r.step === "clear");
   ok("flag বসে (পরের শুরুতে জানানোর জন্য), পরে কী-মোছার পরেই", log.includes("flag") && log.indexOf("flag") > log.findIndex((x) => x.startsWith("rm:")) && ls.sn_wipe_failed === "1");
   ok("কী মোছা হয়েছে, reload হয়েছে", !("sn_unsynced" in ls) && log.includes("reload")); }
-// ৬) terminate ব্যর্থ: clear ডাকা হয় না, reload নয়, flag নয় (অ্যাপ চালু থাকে)
-{ const { deps, log } = mk({ terminateErr: new Error("x") });
+// ৬) terminate ব্যর্থ: clear ডাকা হয় না, reload নয়, কোনো কী মোছা নয়, flag বসে (অ্যাপ চালু থাকে)
+{ const { deps, log, ls } = mk({ terminateErr: new Error("x") });
+  const before = { ...ls };
   const r = await wipeLocalData(deps);
   ok("terminate ব্যর্থ → step=terminate", r.ok === false && r.step === "terminate");
-  ok("clear/reload/flag কিছুই নয়", !log.includes("clear") && !log.includes("reload") && !log.includes("flag")); }
+  ok("clear/reload নয়", !log.includes("clear") && !log.includes("reload"));
+  ok("কোনো কী মোছা হয়নি (removeKey ডাকা হয়নি)", !log.some((x) => x.startsWith("rm:")), log.join(","));
+  const { sn_wipe_failed, ...rest } = ls;
+  ok("সব আগের কী অক্ষত (sn_sugar_unit ও অন্য কী সহ), শুধু ফ্ল্যাগ যোগ", JSON.stringify(rest) === JSON.stringify(before), JSON.stringify(ls));
+  ok("flag বসেছে ঠিক একবার", sn_wipe_failed === "1" && log.filter((x) => x === "flag").length === 1, log.join(","));
+  ok("ক্রম: terminate < flag", log.indexOf("terminate") < log.indexOf("flag")); }
+// ৬খ) terminate ব্যর্থ + setFlag ভাঙা: throw নয়, কী/reload/clear নয়
+{ const { deps, log } = mk({ terminateErr: new Error("x") }); deps.setFlag = () => { throw new Error("quota"); };
+  let threw = false, r; try { r = await wipeLocalData(deps); } catch (e) { threw = true; }
+  ok("terminate ব্যর্থ + setFlag ভাঙা → throw নয়, step=terminate", !threw && r.ok === false && r.step === "terminate");
+  ok("তবু কী/clear/reload নয়", !log.includes("clear") && !log.includes("reload") && !log.some((x) => x.startsWith("rm:"))); }
 // ৭) ভাঙা সহায়ক কিছুই ভাঙে না
 { const { deps } = mk(); deps.listKeys = () => { throw new Error("storage"); }; deps.reload = () => { throw new Error("rl"); };
   let threw = false; let r; try { r = await wipeLocalData(deps); } catch (e) { threw = true; }
